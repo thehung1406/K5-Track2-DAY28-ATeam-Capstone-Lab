@@ -1,0 +1,60 @@
+Timestamp: 2026-12-15T16:20:22.475128+07:00
+=== CP6 OBSERVABILITY VERIFICATION (BRANCH: platform) ===
+
+[1] Prometheus config & SLO rule validation (promtool)
+Checking /etc/prometheus/prometheus.yml
+  SUCCESS: 1 rule files found
+ SUCCESS: /etc/prometheus/prometheus.yml is valid prometheus config file syntax
+
+Checking /etc/prometheus/slo.yml
+  SUCCESS: 7 rules found
+promtool test rules slo.test.yml:
+SUCCESS
+
+[2] Live alert transition experiment on obs-net (pipeline UP -> pipeline STOPPED)
+When pipeline container is RUNNING: target pipeline=up, pipeline alerts=none (all inactive/resolved)
+After stopping pipeline container (< 60s): target pipeline=down, pipeline alerts=[('ScrapeDown', 'pipeline', 'pending')]
+After stopping pipeline container (> 60s): target pipeline=down, pipeline alerts=[('ScrapeDown', 'pipeline', 'firing')]
+Note: PipelineStalled transitions to firing after 15m without bronze='ok' (verified deterministically via promtool test rules above).
+
+[3] Prometheus 10 configured scrape targets status (platform standalone)
+  - agent-api: down
+  - litellm: down
+  - mcp-actions: down
+  - mcp-data: down
+  - mcp-knowledge: down
+  - pipeline: down
+  - prometheus: up
+  - qdrant: up
+  - research-agent: down
+  - sandbox-runner: down
+
+[4] Grafana 12.1.1 provisioned datasource & 15-panel dashboard (>= 12 panels required)
+Grafana health: {"database": "ok", "version": "12.1.1", "commit": "df5de8219b41d1e639e003bf5f3a85913761d167"}
+Datasource: name=Prometheus, uid=day28-prom, type=prometheus, url=http://prometheus:9090
+Dashboard: title='Day 28 · Trợ lý dữ liệu', uid=day28, panels=15, valid_promql=15/15, currently_populated_on_platform_only=3/15
+  - Panel 01: Targets sẵn sàng | expr: up
+  - Panel 02: Chi phí LLM (USD) | expr: sum(increase(litellm_spend_metric_total[1h])) or sum(litellm_spend_metric_total) or sum(litellm_spend_metric)
+  - Panel 03: Phiên bản Gold | expr: day28_pipeline_gold_version
+  - Panel 04: Thời gian từ lần publish (s) | expr: time() - (day28_pipeline_published_seconds > 0)
+  - Panel 05: Agent p95 (s) | expr: (day28:chat_p95_5m < +Inf) or (histogram_quantile(0.95, sum by(le) (day28_agent_chat_seconds_bucket)) < +Inf)
+  - Panel 06: LiteLLM p95 (s) | expr: (histogram_quantile(0.95,sum by(le)(rate(litellm_request_total_latency_metric_bucket[5m]))) < +Inf) or (histogram_quantile(0.95,sum by(le)(litellm_request_total_latency_metric_bucket)) < +Inf)
+  - Panel 07: Token đầu vào | expr: sum(rate(litellm_input_tokens_metric_total[5m])) or sum(litellm_input_tokens_metric_total) or sum(litellm_input_tokens_metric)
+  - Panel 08: Token đầu ra | expr: sum(rate(litellm_output_tokens_metric_total[5m])) or sum(litellm_output_tokens_metric_total) or sum(litellm_output_tokens_metric)
+  - Panel 09: Lượt gọi theo công cụ | expr: sum by(tool)(increase(day28_agent_tool_calls_total[1h])) or sum by(tool)(day28_mcp_tool_calls_total) or sum by(tool)(mcp_tool_calls_total)
+  - Panel 10: Công cụ bị từ chối theo vai trò | expr: sum by(role,tool)(increase(day28_agent_tool_denied_total[1h])) or sum by(role,tool)(day28_agent_tool_denied_total)
+  - Panel 11: Độ trễ CDC (s) | expr: day28_pipeline_cdc_delay_seconds
+  - Panel 12: Lượt chạy sandbox | expr: sum by(outcome)(increase(day28_sandbox_runs_total[1h])) or sum by(outcome)(day28_sandbox_runs_total)
+  - Panel 13: Tỷ lệ chat thành công (SLO 1h) | expr: day28:chat_availability_1h
+  - Panel 14: Bước pipeline theo kết quả | expr: sum by(step,outcome)(increase(day28_pipeline_steps_total[1h])) or sum by(step,outcome)(day28_pipeline_steps_total)
+  - Panel 15: Tác vụ A2A & Qdrant collections | expr: sum by(outcome)(increase(day28_a2a_tasks_total[1h])) or collections_total
+
+[5] Langfuse 3.227.1 + ClickHouse 25.8.33.6 + Redis 7.2.11 + MinIO S3 end-to-end trace 'agent-chat'
+SERVICE           STATUS
+clickhouse        Up 34 minutes (healthy)
+langfuse-web      Up 9 minutes (healthy)
+langfuse-worker   Up 9 minutes (healthy)
+redis             Up 41 minutes (healthy)
+POST /api/public/ingestion -> HTTP 207, errors=0
+GET /api/public/traces/d064a0ff-cb3d-44a6-a940-e4442b6bda99 -> name=agent-chat, sessionId=analyst:cp6-smoke-thread, observations=[('CHAT', 'GENERATION'), ('tool:read_crm', 'SPAN')]
+MinIO S3 bucket 'langfuse' stored event objects count: 3
