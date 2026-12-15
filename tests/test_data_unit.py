@@ -288,6 +288,25 @@ class TestAirflowDagSyntaxAndApiAuth(unittest.TestCase):
             403,
         )
 
+    def test_review_fixes_debezium_eol_and_docs_fallback(self) -> None:
+        from app.docs_steps import _read_source_documents
+
+        connector = json.loads((ROOT / "data/debezium/connector.json").read_text(encoding="utf-8"))
+        self.assertEqual(connector["time.precision.mode"], "isostring")
+
+        gitattrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+        self.assertIn("eol=lf", gitattrs)
+
+        for sh_rel in ("data/initdb/01-init-capstone.sh", "data/debezium/register.sh"):
+            raw = (ROOT / sh_rel).read_bytes()
+            self.assertNotIn(b"\r\n", raw, f"CRLF detected in {sh_rel}")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            docs_file = Path(tmpdir) / "documents.jsonl"
+            docs = _read_source_documents(docs_file)
+            self.assertGreaterEqual(len(docs), 40)
+            self.assertTrue(any(d["id"] == "DOC-VENDOR-07" for d in docs))
+
 
 if __name__ == "__main__":
     unittest.main()

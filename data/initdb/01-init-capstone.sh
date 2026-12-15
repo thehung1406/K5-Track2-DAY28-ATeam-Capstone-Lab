@@ -10,14 +10,17 @@ set -euo pipefail
 : "${LANGFUSE_DB_PASSWORD:?LANGFUSE_DB_PASSWORD is required}"
 : "${AGENT_DB_PASSWORD:?AGENT_DB_PASSWORD is required}"
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-  -v cdc_password="$CDC_PASSWORD" \
-  -v ingest_password="$INGEST_DB_PASSWORD" \
-  -v app_password="$APP_DB_PASSWORD" \
-  -v airflow_password="$AIRFLOW_DB_PASSWORD" \
-  -v litellm_password="$LITELLM_DB_PASSWORD" \
-  -v langfuse_password="$LANGFUSE_DB_PASSWORD" \
-  -v agent_password="$AGENT_DB_PASSWORD" <<'EOSQL'
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<'EOSQL'
+SET log_statement = 'none';
+
+\getenv cdc_password CDC_PASSWORD
+\getenv ingest_password INGEST_DB_PASSWORD
+\getenv app_password APP_DB_PASSWORD
+\getenv airflow_password AIRFLOW_DB_PASSWORD
+\getenv litellm_password LITELLM_DB_PASSWORD
+\getenv langfuse_password LANGFUSE_DB_PASSWORD
+\getenv agent_password AGENT_DB_PASSWORD
+
 SELECT format('CREATE ROLE cdc WITH LOGIN REPLICATION PASSWORD %L', :'cdc_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cdc')\gexec
 SELECT format('ALTER ROLE cdc WITH LOGIN REPLICATION PASSWORD %L', :'cdc_password')\gexec
@@ -51,6 +54,13 @@ SELECT 'CREATE DATABASE airflow OWNER airflow' WHERE NOT EXISTS (SELECT 1 FROM p
 SELECT 'CREATE DATABASE litellm OWNER litellm' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'litellm')\gexec
 SELECT 'CREATE DATABASE langfuse OWNER langfuse' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'langfuse')\gexec
 SELECT 'CREATE DATABASE agent OWNER agent_state' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'agent')\gexec
+
+REVOKE CONNECT ON DATABASE capstone, airflow, litellm, langfuse, agent FROM PUBLIC;
+GRANT CONNECT ON DATABASE capstone TO cdc, ingest, agent_app;
+GRANT CONNECT ON DATABASE airflow TO airflow;
+GRANT CONNECT ON DATABASE litellm TO litellm;
+GRANT CONNECT ON DATABASE langfuse TO langfuse;
+GRANT CONNECT ON DATABASE agent TO agent_state;
 EOSQL
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname capstone -f /docker-entrypoint-initdb.d/sql/02-capstone-schema.sql

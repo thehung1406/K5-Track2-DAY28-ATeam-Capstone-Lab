@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,13 @@ EMBED_BATCH_SIZE = 16
 
 def _read_source_documents(docs_path: Path) -> list[dict[str, Any]]:
     if not docs_path.exists():
-        raise FileNotFoundError(f"Documents source path not found: {docs_path}")
+        if docs_path.suffix == ".jsonl":
+            from data.generator import DEFAULT_SEED, generate_all
+
+            seed = int(os.getenv("DATA_SEED", str(DEFAULT_SEED)))
+            generate_all(seed, docs_path.parent)
+        if not docs_path.exists():
+            raise FileNotFoundError(f"Documents source path not found: {docs_path}")
 
     docs: list[dict[str, Any]] = []
     if docs_path.is_file():

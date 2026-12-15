@@ -7,30 +7,40 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
 import httpx
-import psycopg
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from scripts._common import load_dotenv_if_present, pg_exec
 
 
-def _pg_dsn() -> str:
-    host = os.getenv("PG_HOST", "127.0.0.1")
-    port = os.getenv("PG_PORT", "5432")
-    db = os.getenv("PG_DB", "capstone")
-    user = os.getenv("PG_ADMIN_USER", "postgres")
-    pw = os.getenv("PG_ADMIN_PASSWORD", "")
-    if not pw:
-        raise RuntimeError("PG_ADMIN_PASSWORD must be set in environment")
-    return f"postgresql://{user}:{pw}@{host}:{port}/{db}"
+def _run_full_cdc_cycle(
+    client: httpx.Client,
+    run_id: str,
+    wait_for_change: bool = False,
+    timeout_s: float = 20.0,
+) -> dict:
+    deadline = time.monotonic() + timeout_s
+    b_json: dict = {}
+    while True:
+        b = client.post("/steps/bronze", json={"airflow_run_id": run_id})
+        b.raise_for_status()
+        b_json = b.json()
+        has_bronze_data = int(b_json.get("total_rows", 0)) > 0
+        changed = bool(b_json.get("changed", False))
 
+        if changed or (has_bronze_data and not wait_for_change) or time.monotonic() >= deadline:
+            break
+        time.sleep(1.5)
 
-def _run_full_cdc_cycle(client: httpx.Client, run_id: str) -> dict:
-    b = client.post("/steps/bronze", json={"airflow_run_id": run_id})
-    b.raise_for_status()
-    b_json = b.json()
+    if int(b_json.get("total_rows", 0)) == 0:
+        raise RuntimeError(f"bronze/cdc has 0 rows after {timeout_s}s; cannot proceed to silver: {b_json}")
+
     s = client.post("/steps/silver", json={"airflow_run_id": run_id})
     s.raise_for_status()
     c = client.post("/steps/contract", json={"airflow_run_id": run_id})
@@ -45,34 +55,35 @@ def _run_full_cdc_cycle(client: httpx.Client, run_id: str) -> dict:
 
 
 def main() -> None:
+    load_dotenv_if_present()
     pipeline_url = os.getenv("PIPELINE_URL", "http://127.0.0.1:28116").rstrip("/")
     token = os.getenv("PIPELINE_TOKEN", "")
     if not token:
-        raise RuntimeError("PIPELINE_TOKEN must be set in environment")
+        raise RuntimeError("PIPELINE_TOKEN must be set in environment or .env")
 
     headers = {"Authorization": f"Bearer {token}"}
     client = httpx.Client(base_url=pipeline_url, headers=headers, timeout=60.0)
-    dsn = _pg_dsn()
     lines: list[str] = ["=== CP3 VERIFICATION: LAKEHOUSE & CONTRACT ==="]
 
-    # Ensure initial publication exists
-    init_res = _run_full_cdc_cycle(client, "verify-cp3-init")
+    # Ensure initial publication exists (wait for snapshot if bronze is empty)
+    init_res = _run_full_cdc_cycle(client, "verify-cp3-init", wait_for_change=False, timeout_s=30.0)
     assert "contract_422" not in init_res, init_res
     pub0 = client.get("/publication").json()
     v0 = int(pub0["gold_version"])
     lines.append(f"[INFO] Initial published gold_version={v0}")
 
     # Check 1: Update source -> gold_version increments & GET /facts/<id> reflects change
-    with psycopg.connect(dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT id, segment, credit_vnd FROM crm.accounts WHERE segment = 'sme' LIMIT 1")
-            acc_id, seg, orig_credit = cur.fetchone()
-            new_credit = 333_000_000 if int(orig_credit) != 333_000_000 else 334_000_000
-            cur.execute("UPDATE crm.accounts SET credit_vnd = %s, updated_at = now() WHERE id = %s", (new_credit, acc_id))
-            conn.commit()
+    row_str = pg_exec(
+        "SELECT id || '|' || credit_vnd FROM crm.accounts WHERE segment = 'sme' ORDER BY id LIMIT 1;"
+    )
+    acc_id, orig_credit_s = row_str.split("|", 1)
+    orig_credit = int(orig_credit_s)
+    new_credit = 333_000_000 if orig_credit != 333_000_000 else 334_000_000
+    pg_exec(
+        f"UPDATE crm.accounts SET credit_vnd = {new_credit}, updated_at = now() WHERE id = '{acc_id}';"
+    )
 
-    time.sleep(2)
-    res1 = _run_full_cdc_cycle(client, "verify-cp3-update")
+    res1 = _run_full_cdc_cycle(client, "verify-cp3-update", wait_for_change=True, timeout_s=20.0)
     assert "contract_422" not in res1, res1
     pub1 = client.get("/publication").json()
     v1 = int(pub1["gold_version"])
@@ -82,24 +93,20 @@ def main() -> None:
     lines.append(f"[PASS] Check 1 (Source update -> Gold): {acc_id} gold_version {v0} -> {v1}, credit_vnd={new_credit}")
 
     # Check 2: Contract violation (SME credit > 400M) -> HTTP 422, Gold unchanged, then fix -> Gold increments
-    with psycopg.connect(dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute("UPDATE crm.accounts SET credit_vnd = 950000000, updated_at = now() WHERE id = %s", (acc_id,))
-            conn.commit()
-    time.sleep(2)
-    res2 = _run_full_cdc_cycle(client, "verify-cp3-violation")
+    pg_exec(
+        f"UPDATE crm.accounts SET credit_vnd = 950000000, updated_at = now() WHERE id = '{acc_id}';"
+    )
+    res2 = _run_full_cdc_cycle(client, "verify-cp3-violation", wait_for_change=True, timeout_s=20.0)
     assert "contract_422" in res2, "Expected HTTP 422 on SME cap violation"
     pub_during_fail = client.get("/publication").json()
     assert int(pub_during_fail["gold_version"]) == v1, "Gold version must NOT change on contract failure"
     lines.append(f"[PASS] Check 2a (Contract fail): HTTP 422 returned, failed={json.dumps(res2['contract_422']['failed'])}")
 
     # Fix source back to original valid credit
-    with psycopg.connect(dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute("UPDATE crm.accounts SET credit_vnd = %s, updated_at = now() WHERE id = %s", (int(orig_credit), acc_id))
-            conn.commit()
-    time.sleep(2)
-    res2_fix = _run_full_cdc_cycle(client, "verify-cp3-fix")
+    pg_exec(
+        f"UPDATE crm.accounts SET credit_vnd = {orig_credit}, updated_at = now() WHERE id = '{acc_id}';"
+    )
+    res2_fix = _run_full_cdc_cycle(client, "verify-cp3-fix", wait_for_change=True, timeout_s=20.0)
     assert "contract_422" not in res2_fix
     v2 = int(client.get("/publication").json()["gold_version"])
     assert v2 > v1
@@ -107,27 +114,16 @@ def main() -> None:
 
     # Check 3: Delete 1 synthetic customer -> disappears from Silver, Gold & serving
     del_id = "C-999999"
-    with psycopg.connect(dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO crm.accounts (id, display_name, region, segment, status, credit_vnd)
-                VALUES (%s, 'Khach Xoa Thu Nghiem', 'Hà Nội', 'sme', 'active', 100000000)
-                ON CONFLICT (id) DO NOTHING
-                """,
-                (del_id,),
-            )
-            conn.commit()
-    time.sleep(2)
-    _run_full_cdc_cycle(client, "verify-cp3-insert-temp")
+    pg_exec(
+        f"INSERT INTO crm.accounts (id, display_name, region, segment, status, credit_vnd) "
+        f"VALUES ('{del_id}', 'Khach Xoa Thu Nghiem', 'Hà Nội', 'sme', 'active', 100000000) "
+        f"ON CONFLICT (id) DO NOTHING;"
+    )
+    _run_full_cdc_cycle(client, "verify-cp3-insert-temp", wait_for_change=True, timeout_s=20.0)
     assert client.get(f"/facts/{del_id}").status_code == 200
 
-    with psycopg.connect(dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM crm.accounts WHERE id = %s", (del_id,))
-            conn.commit()
-    time.sleep(2)
-    _run_full_cdc_cycle(client, "verify-cp3-delete-temp")
+    pg_exec(f"DELETE FROM crm.accounts WHERE id = '{del_id}';")
+    _run_full_cdc_cycle(client, "verify-cp3-delete-temp", wait_for_change=True, timeout_s=20.0)
     assert client.get(f"/facts/{del_id}").status_code == 404
     lines.append(f"[PASS] Check 3 (Delete propagation): {del_id} appeared then disappeared (404) from Gold")
 

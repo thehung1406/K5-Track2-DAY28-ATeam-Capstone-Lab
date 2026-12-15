@@ -20,6 +20,6 @@
   "key.converter.schemas.enable": "false",
   "value.converter": "org.apache.kafka.connect.json.JsonConverter",
   "value.converter.schemas.enable": "false",
-  "time.precision.mode": "iso_string",
+  "time.precision.mode": "isostring",
   "heartbeat.interval.ms": "10000"
 }
