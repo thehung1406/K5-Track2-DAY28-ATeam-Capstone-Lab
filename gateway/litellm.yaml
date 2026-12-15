@@ -1,0 +1,32 @@
+model_list:
+  - model_name: llm
+    litellm_params:
+      model: os.environ/LLM_MODEL
+      api_key: os.environ/LLM_API_KEY
+  - model_name: embed
+    litellm_params:
+      model: openai/embed
+      api_base: http://vllm-embedding:8000/v1
+      api_key: dummy
+      model_info:
+        mode: embedding
+        dimension: 384
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+litellm_settings:
+  callbacks: [prometheus]
+  drop_params: true
+  request_timeout: 120
+router_settings:
+  routing_strategy: simple-shuffle
+mcp_servers:
+  mcp_data:
+    url: http://mcp-data:8000/mcp
+    transport: http
+  mcp_knowledge:
+    url: http://mcp-knowledge:8000/mcp
+    transport: http
+  mcp_actions:
+    url: http://mcp-actions:8000/mcp
+    transport: http

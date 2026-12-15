@@ -1,0 +1,39 @@
+name: vin-day28
+services:
+  mcp-data:
+    build: {context: ., dockerfile: gateway/mcp-data/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql://agent_app:${APP_DB_PASSWORD}@postgres/capstone
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+    ports: ["127.0.0.1:28112:8000"]
+    networks: [core-net, agents-net]
+  mcp-knowledge:
+    build: {context: ., dockerfile: gateway/mcp-knowledge/Dockerfile}
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY is required}
+      LITELLM_URL: http://litellm:4000
+      LITELLM_API_KEY: ${KNOWLEDGE_VIRTUAL_KEY:?KNOWLEDGE_VIRTUAL_KEY is required}
+    ports: ["127.0.0.1:28113:8000"]
+    networks: [core-net, agents-net]
+  mcp-actions:
+    build: {context: ., dockerfile: gateway/mcp-actions/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql://agent_app:${APP_DB_PASSWORD}@postgres/capstone
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+    ports: ["127.0.0.1:28114:8000"]
+    networks: [core-net, agents-net]
+  research-agent:
+    build: {context: ., dockerfile: gateway/research-agent/Dockerfile}
+    environment:
+      A2A_TOKEN: ${A2A_TOKEN:?A2A_TOKEN is required}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      MCP_KNOWLEDGE_URL: http://mcp-knowledge:8000/mcp
+      LITELLM_URL: http://litellm:4000
+      LITELLM_API_KEY: ${RESEARCH_VIRTUAL_KEY:?RESEARCH_VIRTUAL_KEY is required}
+    ports: ["127.0.0.1:28111:8000"]
+    networks: [agents-net]
+networks:
+  core-net: {external: true, name: vin-day28_core-net}
+  agents-net: {external: true, name: vin-day28_agents-net}
