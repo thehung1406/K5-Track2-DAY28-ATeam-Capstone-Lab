@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -194,6 +195,65 @@ def init_airflow(values):
     )
 
 
+def _bootstrap_lakehouse(values: dict[str, str]) -> None:
+    """Ensure Gold publication and Qdrant docs index exist immediately after `make up`."""
+    token = values.get("PIPELINE_TOKEN", "")
+    qdrant_key = values.get("QDRANT_API_KEY", "")
+    if not token:
+        return
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+    def _run_step(step: str) -> dict:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:28116/steps/{step}",
+            data=json.dumps({"airflow_run_id": "bootstrap-up"}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            return json.load(resp)
+
+    need_gold = False
+    try:
+        pub_req = urllib.request.Request("http://127.0.0.1:28116/publication", headers=headers)
+        with urllib.request.urlopen(pub_req, timeout=10) as resp:
+            if resp.status != 200:
+                need_gold = True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            need_gold = True
+        else:
+            raise
+
+    if need_gold:
+        for _ in range(15):
+            if _run_step("bronze").get("changed"):
+                break
+            time.sleep(3)
+        for step in ("silver", "contract", "gold", "publish"):
+            _run_step(step)
+
+    need_docs = False
+    try:
+        q_req = urllib.request.Request(
+            "http://127.0.0.1:28107/collections/docs",
+            headers={"api-key": qdrant_key},
+        )
+        with urllib.request.urlopen(q_req, timeout=10) as resp:
+            info = json.load(resp)
+            if (info.get("result") or {}).get("points_count", 0) == 0:
+                need_docs = True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            need_docs = True
+        else:
+            raise
+
+    if need_docs:
+        for step in ("docs_bronze", "docs_silver", "docs_contract", "docs_embed"):
+            _run_step(step)
+
+
 def up():
     checks = {
         ".llm.env": [Path(".llm.env")],
@@ -230,6 +290,7 @@ def up():
         ["docker", "compose", "config", "--services"], text=True
     ).splitlines()
     compose("up", "-d", "--wait", "--build", *services)
+    _bootstrap_lakehouse(values)
 
 
 def _authenticated_json(url: str, user: str, password: str):
