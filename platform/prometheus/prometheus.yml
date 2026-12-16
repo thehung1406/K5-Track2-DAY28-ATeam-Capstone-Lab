@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+rule_files: [slo.yml]
+scrape_configs:
+  - job_name: agent-api
+    static_configs: [{targets: ["agent-api:8000"]}]
+  - job_name: litellm
+    static_configs: [{targets: ["litellm:4000"]}]
+    metrics_path: /metrics/
+    authorization:
+      credentials_file: /run/scrape/litellm
+  - job_name: mcp-data
+    static_configs: [{targets: ["mcp-data:8000"]}]
+  - job_name: mcp-knowledge
+    static_configs: [{targets: ["mcp-knowledge:8000"]}]
+  - job_name: mcp-actions
+    static_configs: [{targets: ["mcp-actions:8000"]}]
+  - job_name: pipeline
+    static_configs: [{targets: ["pipeline:8000"]}]
+    authorization:
+      credentials_file: /run/scrape/pipeline
+  - job_name: research-agent
+    static_configs: [{targets: ["research-agent:8000"]}]
+  - job_name: sandbox-runner
+    static_configs: [{targets: ["sandbox-runner:8000"]}]
+    authorization:
+      credentials_file: /run/scrape/sandbox-runner
+  - job_name: qdrant
+    static_configs: [{targets: ["qdrant:6333"]}]
+    http_headers:
+      api-key:
+        files: [/run/scrape/qdrant]
+  - job_name: prometheus
+    static_configs: [{targets: ["prometheus:9090"]}]

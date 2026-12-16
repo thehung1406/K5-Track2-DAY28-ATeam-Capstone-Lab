@@ -1,0 +1,327 @@
+{
+  "uid": "day28",
+  "title": "Day 28 · Trợ lý dữ liệu",
+  "schemaVersion": 41,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Targets sẵn sàng",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Chi phí LLM (USD)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(litellm_spend_metric_total[1h])) or sum(litellm_spend_metric_total) or sum(litellm_spend_metric)"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Phiên bản Gold",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "day28_pipeline_gold_version"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Thời gian từ lần publish (s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - (day28_pipeline_published_seconds > 0)"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Agent p95 (s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(day28:chat_p95_5m < +Inf) or (histogram_quantile(0.95, sum by(le) (day28_agent_chat_seconds_bucket)) < +Inf)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "LiteLLM p95 (s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(histogram_quantile(0.95,sum by(le)(rate(litellm_request_total_latency_metric_bucket[5m]))) < +Inf) or (histogram_quantile(0.95,sum by(le)(litellm_request_total_latency_metric_bucket)) < +Inf)"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Token đầu vào",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(litellm_input_tokens_metric_total[5m])) or sum(litellm_input_tokens_metric_total) or sum(litellm_input_tokens_metric)"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Token đầu ra",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(litellm_output_tokens_metric_total[5m])) or sum(litellm_output_tokens_metric_total) or sum(litellm_output_tokens_metric)"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Lượt gọi theo công cụ",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(tool)(increase(day28_agent_tool_calls_total[1h])) or sum by(tool)(day28_mcp_tool_calls_total) or sum by(tool)(mcp_tool_calls_total)"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Công cụ bị từ chối theo vai trò (lũy kế)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(job,role,tool)({__name__=~\"day28_(agent|mcp)_tool_denied_total\"})"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Độ trễ CDC (s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "day28_pipeline_cdc_delay_seconds"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Lượt chạy sandbox",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(outcome)(increase(day28_sandbox_runs_total[1h])) or sum by(outcome)(day28_sandbox_runs_total)"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Tỷ lệ chat thành công (SLO 1h)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "day28:chat_availability_1h"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Bước pipeline theo kết quả",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(step,outcome)(increase(day28_pipeline_steps_total[1h])) or sum by(step,outcome)(day28_pipeline_steps_total)"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "Tác vụ A2A & Qdrant collections",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "day28-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(outcome)(increase(day28_a2a_tasks_total[1h])) or collections_total"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+Timestamp: 2026-12-15T16:20:18.168574+07:00
+=== CP1 CORE VERIFICATION (BRANCH: platform) ===
+
+[1] Compose validation & service count
+Default profile services (22): agent-api, airflow, clickhouse, connect, grafana, kafka, langfuse-web, langfuse-worker, litellm, mcp-actions, mcp-data, mcp-knowledge, minio, pipeline, postgres, prometheus, qdrant, redis, research-agent, sandbox-runner, scheduler, vllm-embedding
+
+[2] Postgres 16 + pgvector + wal_level=logical + databases + roles + schema + publication
+wal_level | max_wal_senders | max_replication_slots 
+-----------+-----------------+-----------------------
+ logical   | 10              | 10
+(1 row)
+
+ extname 
+---------
+ plpgsql
+ vector
+(2 rows)
+
+ datname  |    owner    
+----------+-------------
+ agent    | agent_state
+ airflow  | airflow
+ capstone | postgres
+ langfuse | langfuse
+ litellm  | litellm
+(5 rows)
+
+   rolname   | rolsuper | rolreplication | rolcanlogin 
+-------------+----------+----------------+-------------
+ agent_app   | f        | f              | t
+ agent_state | f        | f              | t
+ airflow     | f        | f              | t
+ cdc         | f        | t              | t
+ ingest      | f        | f              | t
+ langfuse    | f        | f              | t
+ litellm     | f        | f              | t
+(7 rows)
+
+ schemaname |    tablename     | tableowner 
+------------+------------------+------------
+ crm        | accounts         | postgres
+ erp        | credit_requests  | postgres
+ erp        | orders           | postgres
+ serving    | account_features | ingest
+(4 rows)
+
+      pubname      | schemaname |    tablename    
+-------------------+------------+-----------------
+ day28_publication | crm        | accounts
+ day28_publication | erp        | credit_requests
+ day28_publication | erp        | orders
+(3 rows)
+
+ app_read_crm | app_read_orders | app_read_serving | app_insert_credit_req | app_update_credit_req | app_delete_credit_req | app_insert_orders 
+--------------+-----------------+------------------+-----------------------+-----------------------+-----------------------+-------------------
+ t            | t               | t                | t                     | f                     | f                     | f
+(1 row)
+
+[3] MinIO S3 health & 3 required buckets (lake, artifacts, langfuse)
+[2026-12-15 08:55:25 UTC]     0B artifacts/
+[2026-12-15 08:55:25 UTC]     0B lake/
+[2026-12-15 08:55:25 UTC]     0B langfuse/
+
+[4] Qdrant API key enforcement
+GET /collections without api-key -> HTTP 401
+GET /collections with valid api-key -> HTTP 200 {"result": {"collections": []}, "status": "ok", "time": 2.3753e-05}
+
+[5] vllm-embedding (multilingual 384-dim pooling on internal 'models' network)
+{"model": "embed", "dimensions": 384, "first_5": [-0.00611, 0.16303, -0.37595, -0.01519, 0.00614], "internet_egress": "blocked (OSError)"}
+
+Note: LiteLLM gateway config (alias 'llm' & 'embed', virtual keys) belongs to branch 'gateway' (Issue #3).

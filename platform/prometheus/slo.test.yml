@@ -1,0 +1,68 @@
+rule_files: [slo.yml]
+evaluation_interval: 10s
+tests:
+  - name: Pipeline stops after five minutes and recovers at minute 23
+    interval: 1m
+    input_series:
+      - series: 'day28_pipeline_steps_total{job="pipeline",step="bronze",outcome="ok"}'
+        values: '0+1x5 stale _x15 6+1x5'
+      - series: 'up{job="pipeline"}'
+        values: '1x5 0x16 1x5'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PipelineStalled
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ScrapeDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: ScrapeDown
+        exp_alerts:
+          - exp_labels: {job: pipeline}
+      - eval_time: 21m
+        alertname: PipelineStalled
+        exp_alerts: [{}]
+      - eval_time: 21m
+        alertname: ScrapeDown
+        exp_alerts:
+          - exp_labels: {job: pipeline}
+      - eval_time: 25m
+        alertname: PipelineStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ScrapeDown
+        exp_alerts: []
+
+  - name: Idle source with regular bronze heartbeat does not fire PipelineStalled
+    interval: 1m
+    input_series:
+      - series: 'day28_pipeline_steps_total{job="pipeline",step="bronze",outcome="ok"}'
+        values: '0+1x30'
+      - series: 'day28_pipeline_published_seconds{job="pipeline"}'
+        values: '1000+0x30'
+      - series: 'up{job="pipeline"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PipelineStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ScrapeDown
+        exp_alerts: []
+
+  - name: Pipeline error and chat availability SLO alerts
+    interval: 1m
+    input_series:
+      - series: 'day28_pipeline_steps_total{job="pipeline",step="contract",outcome="failed"}'
+        values: '0 0 1 1 1'
+      - series: 'day28_agent_chats_total{job="agent-api",outcome="ok"}'
+        values: '0+2x5'
+      - series: 'day28_agent_chats_total{job="agent-api",outcome="error"}'
+        values: '0+1x5'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PipelineErrors
+        exp_alerts: [{}]
+      - eval_time: 4m
+        alertname: ChatAvailabilityLow
+        exp_alerts: [{}]
