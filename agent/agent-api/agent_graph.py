@@ -430,6 +430,16 @@ async def _find_interrupt(agent: Any, config: dict[str, Any], result: Any) -> di
     return None
 
 
+async def has_pending_interrupt(checkpointer: Any, thread_key: str) -> tuple[bool, bool]:
+    """Return (thread_exists, has_pending_interrupt) for the given thread_key."""
+    tup = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_key}})
+    if tup is None:
+        return False, False
+    pending = getattr(tup, "pending_writes", None) or ()
+    has_intr = any(channel == "__interrupt__" for _, channel, _ in pending)
+    return True, has_intr
+
+
 async def run_agent_turn(
     *,
     checkpointer: Any,
@@ -477,6 +487,19 @@ async def run_agent_turn(
             {"messages": [HumanMessage(content="Hãy tóm tắt câu trả lời cuối cùng bằng tiếng Việt dựa trên dữ liệu đã thu thập.")]},
             config=config,
         )
+        retry_interrupt = await _find_interrupt(agent, config, retry_res)
+        if retry_interrupt is not None:
+            return (
+                {
+                    "thread_id": thread_id,
+                    "status": "approval_required",
+                    "answer": retry_interrupt.get("message", "Cần xác nhận từ người duyệt trước khi ghi vào ERP."),
+                    "tool_calls": recorder.tool_calls,
+                    "denied_tools": recorder.denied_tools,
+                    "interrupt": retry_interrupt,
+                },
+                recorder,
+            )
         answer = _extract_last_ai_text(retry_res.get("messages", []) if isinstance(retry_res, dict) else [])
 
     return (

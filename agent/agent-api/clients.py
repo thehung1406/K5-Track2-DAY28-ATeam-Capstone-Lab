@@ -90,6 +90,12 @@ def _resolve_short_name(remote_name: str) -> str | None:
     return None
 
 
+def _unwrap_exception(exc: BaseException) -> BaseException:
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc
+
+
 async def _call_mcp_via_proxy(tool_name: str, args: dict[str, Any], user_jwt: str) -> Any:
     mcp_url = os.getenv("MCP_URL", "").strip()
     litellm_key = os.getenv("LITELLM_API_KEY", "").strip()
@@ -98,50 +104,58 @@ async def _call_mcp_via_proxy(tool_name: str, args: dict[str, Any], user_jwt: st
         "Authorization": f"Bearer {litellm_key}",
         f"x-mcp-{server_key}-authorization": f"Bearer {user_jwt}",
     }
-    async with streamablehttp_client(mcp_url, headers=headers) as (read_s, write_s, _):
-        async with ClientSession(read_s, write_s) as session:
-            await session.initialize()
-            remote_name = _PROXY_TOOL_MAP.get(tool_name)
-            if not remote_name:
-                listed = await session.list_tools()
-                for tool in listed.tools:
-                    short = _resolve_short_name(tool.name)
-                    if short:
-                        _PROXY_TOOL_MAP[short] = tool.name
+    try:
+        async with streamablehttp_client(mcp_url, headers=headers) as (read_s, write_s, _):
+            async with ClientSession(read_s, write_s) as session:
+                await session.initialize()
                 remote_name = _PROXY_TOOL_MAP.get(tool_name)
-            if not remote_name:
-                raise KeyError(f"Tool {tool_name} not exposed by LiteLLM MCP proxy")
-            result = await session.call_tool(remote_name, args)
-            return _parse_mcp_result(result)
+                if not remote_name:
+                    listed = await session.list_tools()
+                    for tool in listed.tools:
+                        short = _resolve_short_name(tool.name)
+                        if short:
+                            _PROXY_TOOL_MAP[short] = tool.name
+                    remote_name = _PROXY_TOOL_MAP.get(tool_name)
+                if not remote_name:
+                    raise RuntimeError(f"Tool {tool_name} not exposed by LiteLLM MCP proxy")
+                result = await session.call_tool(remote_name, args)
+    except BaseException as exc:
+        root = _unwrap_exception(exc)
+        if isinstance(root, httpx.HTTPStatusError) and root.response.status_code in (401, 403):
+            raise PermissionError(f"MCP proxy rejected request: HTTP {root.response.status_code}") from root
+        if isinstance(root, (PermissionError, RuntimeError)):
+            raise root
+        raise RuntimeError(f"MCP proxy transport error: {type(root).__name__}: {root}") from root
+    return _parse_mcp_result(result)
 
 
 async def _call_mcp_direct(tool_name: str, args: dict[str, Any], user_jwt: str) -> Any:
     server_key = MCP_TOOL_SERVER[tool_name]
     url = _direct_mcp_url(server_key)
     headers = {"Authorization": f"Bearer {user_jwt}"}
-    async with streamablehttp_client(url, headers=headers) as (read_s, write_s, _):
-        async with ClientSession(read_s, write_s) as session:
-            await session.initialize()
-            result = await session.call_tool(tool_name, args)
-            return _parse_mcp_result(result)
+    try:
+        async with streamablehttp_client(url, headers=headers) as (read_s, write_s, _):
+            async with ClientSession(read_s, write_s) as session:
+                await session.initialize()
+                result = await session.call_tool(tool_name, args)
+    except BaseException as exc:
+        root = _unwrap_exception(exc)
+        if isinstance(root, httpx.HTTPStatusError) and root.response.status_code in (401, 403):
+            raise PermissionError(f"MCP server rejected request: HTTP {root.response.status_code}") from root
+        if isinstance(root, (PermissionError, RuntimeError)):
+            raise root
+        raise RuntimeError(f"MCP direct transport error: {type(root).__name__}: {root}") from root
+    return _parse_mcp_result(result)
 
 
 async def call_mcp_tool(tool_name: str, args: dict[str, Any], user_jwt: str) -> Any:
-    """Invoke an MCP tool, forwarding the user's JWT for independent verification."""
+    """Invoke an MCP tool strictly via LiteLLM /mcp proxy when configured (no silent fallback)."""
     clean_args = {k: v for k, v in args.items() if v is not None}
     mcp_url = os.getenv("MCP_URL", "").strip()
-    litellm_key = os.getenv("LITELLM_API_KEY", "").strip()
-    if mcp_url and litellm_key:
-        try:
-            return await _call_mcp_via_proxy(tool_name, clean_args, user_jwt)
-        except PermissionError:
-            raise
-        except RuntimeError:
-            raise
-        except Exception:
-            # Fallback to direct MCP service only on proxy transport/discovery issues;
-            # downstream MCP still independently verifies the caller's user JWT.
-            return await _call_mcp_direct(tool_name, clean_args, user_jwt)
+    if mcp_url:
+        if not os.getenv("LITELLM_API_KEY", "").strip():
+            raise RuntimeError("LITELLM_API_KEY is required when MCP_URL is configured")
+        return await _call_mcp_via_proxy(tool_name, clean_args, user_jwt)
     return await _call_mcp_direct(tool_name, clean_args, user_jwt)
 
 

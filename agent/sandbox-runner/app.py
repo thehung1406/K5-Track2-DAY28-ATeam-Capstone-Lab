@@ -72,6 +72,7 @@ def _build_container_kwargs(code: str, runtime: str | None) -> dict[str, Any]:
         "memswap_limit": SANDBOX_MEM_LIMIT,
         "nano_cpus": SANDBOX_NANO_CPUS,
         "tmpfs": {"/tmp": "rw,noexec,nosuid,size=32m"},
+        "log_config": {"type": "json-file", "config": {"max-size": "1m", "max-file": "1"}},
         "environment": {"PYTHONDONTWRITEBYTECODE": "1", "HOME": "/tmp"},
         "detach": True,
         "stdin_open": False,
@@ -80,6 +81,29 @@ def _build_container_kwargs(code: str, runtime: str | None) -> dict[str, Any]:
     if runtime:
         kwargs["runtime"] = runtime
     return kwargs
+
+
+def _read_bounded_logs(container: Any, *, stdout: bool, stderr: bool, max_chars: int) -> str:
+    max_bytes = max_chars * 4
+    chunks: list[bytes] = []
+    total = 0
+    stream = container.logs(stdout=stdout, stderr=stderr, stream=True)
+    try:
+        for chunk in stream:
+            if not chunk:
+                continue
+            remaining = max_bytes - total
+            if remaining <= 0:
+                break
+            chunks.append(chunk[:remaining])
+            total += min(len(chunk), remaining)
+            if total >= max_bytes:
+                break
+    finally:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
+    return b"".join(chunks).decode("utf-8", errors="replace")[:max_chars]
 
 
 def _execute_in_sandbox(code: str, timeout: float = SANDBOX_TIMEOUT) -> dict[str, Any]:
@@ -124,10 +148,8 @@ def _execute_in_sandbox(code: str, timeout: float = SANDBOX_TIMEOUT) -> dict[str
             pass
 
         try:
-            stdout_raw = container.logs(stdout=True, stderr=False)
-            stderr_raw = container.logs(stdout=False, stderr=True)
-            stdout = stdout_raw.decode("utf-8", errors="replace")[:MAX_STDOUT]
-            stderr = stderr_raw.decode("utf-8", errors="replace")[:MAX_STDERR]
+            stdout = _read_bounded_logs(container, stdout=True, stderr=False, max_chars=MAX_STDOUT)
+            stderr = _read_bounded_logs(container, stdout=False, stderr=True, max_chars=MAX_STDERR)
         except (NotFound, APIError):
             stdout, stderr = "", ""
 

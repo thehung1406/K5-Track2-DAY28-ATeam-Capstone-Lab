@@ -15,7 +15,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
-from agent_graph import _extract_text, run_agent_turn
+from agent_graph import _extract_text, has_pending_interrupt, run_agent_turn
 from clients import (
     ALL_TOOL_ROLES,
     MCP_TOOL_SERVER,
@@ -157,6 +157,12 @@ async def tools_call(
     if claims.role not in ALL_TOOL_ROLES[tool]:
         AGENT_TOOL_DENIED.labels(tool=tool, role=claims.role).inc()
         raise HTTPException(status_code=403, detail=f"role {claims.role} is not allowed to call {tool}")
+    if tool == "create_credit_request":
+        AGENT_TOOL_DENIED.labels(tool=tool, role=claims.role).inc()
+        raise HTTPException(
+            status_code=403,
+            detail="create_credit_request requires human approval via /chat and /chat/resume",
+        )
 
     AGENT_TOOL_CALLS.labels(tool=tool).inc()
     try:
@@ -271,9 +277,11 @@ async def chat_resume(
 
     thread_id = body.thread_id.strip()
     thread_key = f"{claims.sub}:{thread_id}"
-    tup = await app.state.checkpointer.aget_tuple({"configurable": {"thread_id": thread_key}})
-    if tup is None:
+    exists, pending = await has_pending_interrupt(app.state.checkpointer, thread_key)
+    if not exists:
         raise HTTPException(status_code=404, detail="thread not found")
+    if not pending:
+        raise HTTPException(status_code=409, detail="no pending approval for this thread")
 
     trace_id = uuid.uuid4().hex
     started = time.monotonic()

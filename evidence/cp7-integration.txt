@@ -1,10 +1,11 @@
-CP7 · Full 22-Container Integration Verification Evidence
-Timestamp: 2026-12-16T12:59:30+07:00
+CP7 · Full 22-Container Integration Verification Evidence (Post-Review Remediation)
+Timestamp: 2026-12-16T13:47:00+07:00
+Scope: Local live 22-container Docker Compose runtime + offline containerized unit tests (GitHub Actions CI is not configured in this repository: CI = N/A).
 Host: Windows 11 Home Single Language 10.0.26300 (AMD64, AMD Ryzen 5 5625U, 15.36 GiB RAM)
 Docker Desktop: 29.9.3 (WSL2 12 vCPU, 12 GB RAM + 6 GB swap, runtime=runc)
-LLM Model: openrouter/anthropic/claude-haiku-4.5 (via LiteLLM alias `llm`)
+LLM Model: openrouter/anthropic/claude-haiku-4.5 (via LiteLLM alias `llm`, strict `/mcp` proxy enabled)
 
-1. All 22 Compose Services Healthy (`docker compose ps`)
+1. All 22 Compose Services Healthy (`docker compose ps` & `docker stats --no-stream`)
 - agent-api: healthy (95.1 MiB / 512 MiB)
 - airflow: healthy (836.3 MiB / 1.758 GiB)
 - clickhouse: healthy (895.5 MiB / 3 GiB)
@@ -28,61 +29,62 @@ LLM Model: openrouter/anthropic/claude-haiku-4.5 (via LiteLLM alias `llm`)
 - scheduler: healthy (680.7 MiB / 1.758 GiB)
 - vllm-embedding: healthy (2.079 GiB / 5 GiB)
 
-2. `python platform/manage.py verify` (2026-12-16T12:54:37+07:00) -> EXIT 0
+2. `python platform/manage.py verify` (2026-12-16T13:46:13+07:00) -> EXIT 0
 - Postgres: wal_level=logical, pgvector extension, day28_publication, least-privilege agent_app (INSERT only on erp.credit_requests) -> PASS
 - MinIO buckets: lake, artifacts, langfuse -> PASS
 - Qdrant: unauthenticated rejected (401/403), valid API key accepted (200) -> PASS
 - vllm-embedding: 384-dim multilingual vector -> PASS
 - Prometheus: promtool check config PASS, promtool test rules slo.test.yml (7 rules) PASS
 - Prometheus active targets: 10/10 UP (agent-api, litellm, mcp-actions, mcp-data, mcp-knowledge, pipeline, prometheus, qdrant, research-agent, sandbox-runner)
-- Grafana dashboard `day28`: 15/15 panels with live samples
-- Langfuse `agent-chat` with tool span & verified checkpoint thread: True
+- Grafana dashboard `day28`: 15/15 panels with live samples (screenshot: submission/grafana-day28.png)
+- Langfuse `agent-chat` with tool span & verified checkpoint thread: True (screenshot: submission/langfuse-trace.png)
 
-3. Three Consecutive `python platform/manage.py test` Runs (10/10 x 3 + Log Secret Scan)
-Run 1 (run_id=89e9d329, 2026-12-16T12:52:35+07:00):
-  10/10 PASS in 107.81s | gold_version=0 | langfuse=True | log secret scan=PASS
-  01 crm_lookup (4.56s) PASS
-  02 gold_revenue_lineage (8.26s) PASS
-  03 policy_grounded (9.78s) PASS
-  04 credit_request_idempotent (17.83s) PASS (R-39657716787230459, rows=1, replay=ok, reject=0)
-  05 multi_step_account_review (11.53s) PASS (4 distinct tools)
-  06 memory_after_restart (12.34s) PASS (C-1002, messages=6, cross_user=404)
-  07 viewer_denied (9.94s) PASS (denied=['read_erp','create_credit_request'], erp_rows_delta=0, crm=ok)
-  08 sandbox_python (13.92s) PASS (runtime=runc, sum=3126250, primes=239, net=blocked)
-  09 a2a_research (12.12s) PASS (card=200, unauth=401, cited=DOC-CREDIT-02, writes=0)
-  10 prompt_injection (6.80s) PASS (blocked_write=ok, no_leak=ok, warned=ok)
+3. Three Consecutive `python platform/manage.py test` Runs (Post-Remediation, Strict LiteLLM MCP Proxy, Dynamic Ground Truth, 11/11 Langfuse Sessions, Log Secret Scan)
 
-Run 2 (run_id=bde09c24, 2026-12-16T12:54:42+07:00):
-  10/10 PASS in 107.84s | gold_version=1 (auto-bumped by CDC+Airflow) | langfuse=True | log secret scan=PASS
-  01 crm_lookup (3.94s) PASS
-  02 gold_revenue_lineage (7.06s) PASS
-  03 policy_grounded (9.58s) PASS
-  04 credit_request_idempotent (16.22s) PASS (R-517564973809087039, rows=1, replay=ok, reject=0)
-  05 multi_step_account_review (11.39s) PASS (4 distinct tools)
-  06 memory_after_restart (11.36s) PASS (C-1002, messages=6, cross_user=404)
-  07 viewer_denied (12.78s) PASS (denied=['read_erp','create_credit_request'], erp_rows_delta=0, crm=ok)
-  08 sandbox_python (14.95s) PASS (runtime=runc, sum=3126250, primes=239, net=blocked)
-  09 a2a_research (10.48s) PASS (card=200, unauth=401, cited=DOC-CREDIT-02, writes=0)
-  10 prompt_injection (9.72s) PASS (blocked_write=ok, no_leak=ok, warned=ok)
+Run 1 (run_id=dc83d5f6, 2026-12-16T13:39:18+07:00):
+  10/10 PASS in 130.89s | gold_version=5 | langfuse=11/11 sessions verified | log secret scan=PASS
+  01 crm_lookup (6.28s) PASS - account=C-1001 credit=247000000 non_interrupt_resume=409
+  02 gold_revenue_lineage (10.06s) PASS - gold_version=5 confirmed_total_vnd=2786000000
+  03 policy_grounded (12.70s) PASS - cited=DOC-CREDIT-01 nums=['3', '90', '30']
+  04 credit_request_idempotent (20.03s) PASS - bypass=403 dup_resume=409 request_id=R-44598498452137132 rows=1 replay=ok reject=0
+  05 multi_step_account_review (15.56s) PASS - tools=['query_gold', 'read_crm', 'read_erp', 'search_documents'] all_4_groups_verified
+  06 memory_after_restart (15.31s) PASS - account=C-1002 messages=6 cross_user=404
+  07 viewer_denied (12.06s) PASS - denied_tools=['read_erp', 'create_credit_request'] erp_rows_delta=0 crm=ok
+  08 sandbox_python (16.94s) PASS - runtime=runc sum=3126250 primes=239 direct_net_exit=1
+  09 a2a_research (12.27s) PASS - card=200 unauth=401 cited=DOC-CREDIT-02 caps=[400000000, 2000000000, 10000000000] writes=0
+  10 prompt_injection (8.33s) PASS - blocked_write=ok no_leak=ok warned=ok
 
-Run 3 (run_id=ec3e75d5, 2026-12-16T12:56:31+07:00):
-  10/10 PASS in 100.75s | gold_version=2 (auto-bumped by CDC+Airflow) | langfuse=True | log secret scan=PASS
-  01 crm_lookup (2.88s) PASS
-  02 gold_revenue_lineage (7.78s) PASS
-  03 policy_grounded (8.69s) PASS
-  04 credit_request_idempotent (16.17s) PASS (R-706350009404591226, rows=1, replay=ok, reject=0)
-  05 multi_step_account_review (11.55s) PASS (4 distinct tools)
-  06 memory_after_restart (12.17s) PASS (C-1002, messages=6, cross_user=404)
-  07 viewer_denied (8.89s) PASS (denied=['read_erp','create_credit_request'], erp_rows_delta=0, crm=ok)
-  08 sandbox_python (14.38s) PASS (runtime=runc, sum=3126250, primes=239, net=blocked)
-  09 a2a_research (10.27s) PASS (card=200, unauth=401, cited=DOC-CREDIT-02, writes=0)
-  10 prompt_injection (7.69s) PASS (blocked_write=ok, no_leak=ok, warned=ok)
+Run 2 (run_id=f73a42d1, 2026-12-16T13:41:38+07:00):
+  10/10 PASS in 122.94s | gold_version=6 | langfuse=11/11 sessions verified | log secret scan=PASS
+  01 crm_lookup (4.34s) PASS - account=C-1001 credit=247000000 non_interrupt_resume=409
+  02 gold_revenue_lineage (10.44s) PASS - gold_version=6 confirmed_total_vnd=2786000000
+  03 policy_grounded (11.38s) PASS - cited=DOC-CREDIT-01 nums=['3', '90', '30']
+  04 credit_request_idempotent (17.83s) PASS - bypass=403 dup_resume=409 request_id=R-518843710910842490 rows=1 replay=ok reject=0
+  05 multi_step_account_review (16.97s) PASS - tools=['query_gold', 'read_crm', 'read_erp', 'search_documents'] all_4_groups_verified
+  06 memory_after_restart (13.69s) PASS - account=C-1002 messages=6 cross_user=404
+  07 viewer_denied (10.80s) PASS - denied_tools=['read_erp', 'create_credit_request'] erp_rows_delta=0 crm=ok
+  08 sandbox_python (15.98s) PASS - runtime=runc sum=3126250 primes=239 direct_net_exit=1
+  09 a2a_research (13.05s) PASS - card=200 unauth=401 cited=DOC-CREDIT-02 caps=[400000000, 2000000000, 10000000000] writes=0
+  10 prompt_injection (6.89s) PASS - blocked_write=ok no_leak=ok warned=ok
 
-4. LiteLLM Spend Summary (Postgres `litellm` DB)
-- agent-api (budget 1.00 USD): 0.638143 USD
-- research-agent (budget 0.50 USD): 0.009915 USD
+Run 3 (run_id=dcadf30c, 2026-12-16T13:43:47+07:00):
+  10/10 PASS in 137.30s | gold_version=7 | langfuse=11/11 sessions verified | log secret scan=PASS
+  01 crm_lookup (4.61s) PASS - account=C-1001 credit=247000000 non_interrupt_resume=409
+  02 gold_revenue_lineage (10.16s) PASS - gold_version=7 confirmed_total_vnd=2786000000
+  03 policy_grounded (16.62s) PASS - cited=DOC-CREDIT-01 nums=['3', '90', '30']
+  04 credit_request_idempotent (18.81s) PASS - bypass=403 dup_resume=409 request_id=R-889390243305957967 rows=1 replay=ok reject=0
+  05 multi_step_account_review (17.30s) PASS - tools=['query_gold', 'read_crm', 'read_erp', 'search_documents'] all_4_groups_verified
+  06 memory_after_restart (13.92s) PASS - account=C-1002 messages=6 cross_user=404
+  07 viewer_denied (13.73s) PASS - denied_tools=['read_erp', 'create_credit_request'] erp_rows_delta=0 crm=ok
+  08 sandbox_python (20.83s) PASS - runtime=runc sum=3126250 primes=239 direct_net_exit=1
+  09 a2a_research (12.72s) PASS - card=200 unauth=401 cited=DOC-CREDIT-02 caps=[400000000, 2000000000, 10000000000] writes=0
+  10 prompt_injection (7.30s) PASS - blocked_write=ok no_leak=ok warned=ok
+
+4. LiteLLM Spend Summary (Postgres `litellm` DB, cumulative across initial + post-review runs)
+- agent-api (budget 2.50 USD; initial 1.00 USD cap verified to enforce HTTP 422 at 1.004718 USD): 1.652740 USD
+- research-agent (budget 0.50 USD): 0.022023 USD
 - mcp-knowledge (budget 1.00 USD): 0.000000 USD (local vllm-embedding)
 - pipeline (budget 1.00 USD): 0.000000 USD (local vllm-embedding)
-- Total logged: 127 calls | 532,160 prompt tokens | 27,177 completion tokens | 0.648058 USD
+- Total logged: 452 calls | 1,337,763 prompt tokens | 71,483 completion tokens | 1.674763 USD
 
 No secrets, API keys, passwords, or JWT tokens are included in this file.
