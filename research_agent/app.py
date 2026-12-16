@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import hmac
 import httpx
 from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
 from fastapi import FastAPI, Header, HTTPException
@@ -21,14 +22,19 @@ def metrics():
 
 @app.get("/.well-known/agent-card.json")
 def agent_card() -> dict:
-    return {"name": "vin-day28-research-agent", "description": "Grounded policy research", "url": os.getenv("A2A_PUBLIC_URL", "http://research-agent:28111"), "skills": [{"id": "policy-research", "name": "Policy research"}], "capabilities": {"streaming": False}}
+    return {"name": "vin-day28-research-agent", "description": "Grounded policy research", "url": os.getenv("A2A_PUBLIC_URL", "http://research-agent:8000"), "skills": [{"id": "policy-research", "name": "Policy research"}], "capabilities": {"streaming": False}}
 
 @app.post("/")
 def task(body: dict, authorization: str | None = Header(default=None)) -> dict:
     expected = os.environ.get("A2A_TOKEN")
-    if not expected or not authorization or authorization != f"Bearer {expected}":
+    if not expected or not authorization or not hmac.compare_digest(authorization, f"Bearer {expected}"):
         raise HTTPException(status_code=401, detail="unauthorized")
-    question = body.get("params", {}).get("question") or body.get("question")
+    if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or not body.get("id"):
+        raise HTTPException(status_code=400, detail="invalid JSON-RPC request")
+    params = body.get("params")
+    if not isinstance(params, dict):
+        raise HTTPException(status_code=400, detail="params must be an object")
+    question = params.get("question") or body.get("question")
     if not question or len(question) > 2000:
         raise HTTPException(status_code=400, detail="question is required")
     try:
@@ -40,7 +46,10 @@ def task(body: dict, authorization: str | None = Header(default=None)) -> dict:
             timeout=60,
         )
         mcp_response.raise_for_status()
-        hits = mcp_response.json().get("result", {}).get("structuredContent", mcp_response.json().get("result", {}))
+        mcp_payload = mcp_response.json()
+        if mcp_payload.get("result", {}).get("isError"):
+            raise RuntimeError("knowledge tool failed")
+        hits = mcp_payload.get("result", {}).get("structuredContent", mcp_payload.get("result", {}))
         sources = hits if isinstance(hits, list) else hits.get("content", []) if isinstance(hits, dict) else []
         context = "\n".join(str(item) for item in sources)
         llm = httpx.post(

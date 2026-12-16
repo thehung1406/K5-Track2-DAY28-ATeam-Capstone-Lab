@@ -1,37 +1,43 @@
-Member C evidence — generated 2026-12-15 (Asia/Saigon)
+Member C final remediation evidence — 2026-12-16 (Asia/Saigon)
 
-Scope: source, container-build, smoke-runtime and limited disposable transport verification. No live provider, Postgres, Qdrant or LiteLLM result is claimed.
+Scope: final PR remediation, disposable integration and source verification. No live provider, embedding, LiteLLM proxy or full-team result is claimed.
 
-Environment verification:
-- PASS — native Docker Engine reachable using context `desktop-linux` (Docker Desktop 4.65.0, Engine 29.2.1).
-- PASS — `docker compose -f compose.gateway.yml config --quiet` with ephemeral placeholder variables.
-- PASS — four Gateway images built successfully: mcp-data, mcp-knowledge, mcp-actions, research-agent.
-- PASS — `import gateway.mcp_runtime` succeeded inside all four images after pinning `pydantic==2.11.7` for compatibility with `mcp==1.9.4`.
-- PASS — disposable Research Agent container served `/.well-known/agent-card.json` with HTTP 200.
-- PENDING — no Platform/Data project containers were running, so database, Qdrant, LiteLLM and full MCP service checks were not executed.
+Environment:
+- Docker Desktop 4.65.0 / Engine 29.2.1 / context desktop-linux: available.
+- Platform reference inspected: origin/platform/NgoDuyKhanh-2A202603870.
+- Data reference inspected: origin/feat/B-Data.
+- Base reference: f76d319.
 
-Implemented:
-- shared/auth.py: HS256 JWT issue/verify, fixed issuer, required claims, expiry and role validation.
-- shared/rbac.py: tool matrix and server-side Qdrant role filters.
-- gateway/idempotency.py: unique-key credit request store and deterministic request IDs.
-- gateway/qdrant.py: 384-dimensional cosine collection contract and filtered search request.
-- mcp_servers/app.py: initialize, tools/list and authenticated tools/call protocol adapter.
-- research_agent/app.py: public A2A agent card and bearer-protected task endpoint.
+Offline verification:
+- `python -m pytest tests/member_c -q`: 11 passed, 1 skipped (host JWT dependency unavailable).
+- `python -m compileall -q shared gateway research_agent`: PASS.
+- `git diff --check`: PASS.
+- Redacted secret scan: no credential matches; `.env`, `.llm.env`, `.work/` ignored.
 
-Verification status:
-- PASS — source compilation (`python -m compileall shared gateway mcp_servers research_agent`).
-- PASS — `python -m pytest tests/member_c -q`: 7 passed in 0.10s (isolated policy, Qdrant request, ID stability, SQLite replay, PostgreSQL SQL-contract and conflict-replay tests).
-- PENDING — FastAPI endpoint tests and JWT runtime tests require the optional gateway dependencies from requirements-gateway.txt.
-- PENDING — real MCP, Postgres, Qdrant, LiteLLM and A2A service integration; Docker config access was blocked in this environment.
-- PARTIAL — `gateway/postgres.py` now provides parameterized transactional PostgreSQL wiring with `FOR UPDATE`, account existence validation and conflict detection; no live Postgres execution was possible.
-- PARTIAL — `requirements-gateway.txt` now pins the official MCP SDK, but `mcp_servers/app.py` remains a temporary HTTP contract adapter until SDK transport wiring is integrated.
-- NOT IMPLEMENTED — grounded A2A retrieval/synthesis and LiteLLM MCP proxy configuration; these require the live teammate services and final Compose overlay.
-- IMPLEMENTED — `research_agent/app.py` now performs the real MCP Knowledge JSON-RPC call followed by LiteLLM chat synthesis when dependencies are live; dependency errors return an explicit failed task result.
-- LIVE CHECK LIMITATION — the disposable curl task payload was rejected by PowerShell quoting before application auth handling; no task completion or failure result is claimed from that attempt.
-- LIVE — disposable PostgreSQL schema: first idempotent write created a row, identical replay returned `created=False/idempotent_replay=True`, same request ID, independent count `1`; conflicting payload was rejected.
-- LIVE — disposable Qdrant `v1.20.3`: missing key HTTP 401, invalid key HTTP 401, valid key HTTP 200.
-- LIVE — real MCP SDK `mcp==1.9.4`: Data `initialize` and `tools/list` succeeded with `describe_dataset, read_crm, read_erp, query_gold, get_lineage`; analyst `read_crm` succeeded and viewer `read_erp` returned tool error/denial.
-- CORRECTED — Docker entrypoints now bind Uvicorn to `0.0.0.0`; FastMCP Context annotations no longer expose `ctx` as a user schema field.
-- PENDING — issue/PR inspection and branch push; GitHub network and .git/FETCH_HEAD access were blocked.
+Docker/runtime verification:
+- Four Gateway images rebuilt successfully after remediation.
+- Runtime imports passed inside the packaged images.
+- FastMCP servers bind Uvicorn to `0.0.0.0:8000`.
 
-No credentials, bearer tokens, provider keys, or live metrics were included.
+Disposable live verification:
+- Qdrant v1.20.3: missing key 401, invalid key 401, valid key 200.
+- PostgreSQL v16: first idempotent insert plus identical replay returned one request ID and independent count 1; conflicting payload rejected.
+- PostgreSQL concurrency: two independent connections using rebuilt Actions image returned one `created=True` result and one identical `idempotent_replay=True` result; independent count 1.
+- Data MCP SDK initialize/tools/list: five tools discovered; analyst `read_crm` succeeded; viewer `read_erp` was denied.
+- Actions MCP SDK tools/list: exactly `create_credit_request`; `create_credit_request_tool` absent. Invalid-token call returned a tool error and created no row.
+- Research Agent card: HTTP 200 in disposable container.
+
+Remediations:
+- Actions uses explicit FastMCP name `create_credit_request`.
+- PostgreSQL uses `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING`, replay comparison and rollback on failure.
+- Provisioning includes `mcp-knowledge` / `KNOWLEDGE_VIRTUAL_KEY` with configurable local default budget.
+- mcp-data uses explicit allowlisted SQL clauses and Pipeline `/facts`, `/gold/region_summary`, `/lineage/events` with `PIPELINE_TOKEN`.
+- A2A uses internal `http://research-agent:8000`, timing-safe token comparison, params validation, MCP error handling and failed-task metrics.
+- Obsolete `mcp_servers/app.py` adapter removed.
+
+External dependencies still pending:
+- LiteLLM health, virtual-key API execution, embedding alias and `/mcp` proxy runtime.
+- Full Data pipeline/document indexing and grounded A2A synthesis.
+- Member D backend authorization (C26).
+
+No credentials, bearer tokens, provider keys or synthetic live claims are included.

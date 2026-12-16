@@ -1,6 +1,7 @@
 import os, httpx, uvicorn
 from qdrant_client import QdrantClient
 from gateway.mcp_runtime import authorize_context, build_server
+from shared.rbac import allowed_document_roles
 from mcp.server.fastmcp import Context
 from gateway.qdrant import search_request
 
@@ -20,7 +21,7 @@ def search_documents(ctx: Context, query: str, top_k: int = 4, category: str | N
 @mcp.tool()
 def get_document(ctx: Context, doc_id: str) -> dict:
     claims = authorize_context(ctx, "get_document")
-    result = qclient().scroll(collection_name=os.environ.get("QDRANT_COLLECTION", "docs"), scroll_filter={"must":[{"key":"doc_id","match":{"value":doc_id}},{"key":"min_role","match":{"any":sorted(__import__('shared.rbac', fromlist=['allowed_document_roles']).allowed_document_roles(claims.role))}}]}, limit=1, with_payload=True)[0]
+    result = qclient().scroll(collection_name=os.environ.get("QDRANT_COLLECTION", "docs"), scroll_filter={"must":[{"key":"doc_id","match":{"value":doc_id}},{"key":"min_role","match":{"any":sorted(allowed_document_roles(claims.role))}}]}, limit=1, with_payload=True)[0]
     if not result: raise ValueError("document not found")
     return result[0].payload
 

@@ -1,5 +1,7 @@
 import os
 import uvicorn
+import re
+import httpx
 import psycopg
 from gateway.mcp_runtime import authorize_context, build_server
 from mcp.server.fastmcp import Context
@@ -7,6 +9,10 @@ from mcp.server.fastmcp import Context
 mcp = build_server("mcp-data")
 
 def db(): return psycopg.connect(os.environ["DATABASE_URL"])
+def pipeline_get(path: str, params: dict | None = None) -> dict:
+    response = httpx.get(os.getenv("PIPELINE_URL", "http://pipeline:8000").rstrip("/") + path, params=params, headers={"Authorization": "Bearer " + os.environ["PIPELINE_TOKEN"]}, timeout=30)
+    response.raise_for_status()
+    return response.json()
 
 @mcp.tool()
 def describe_dataset(ctx: Context, name: str | None = None) -> dict:
@@ -43,16 +49,16 @@ def read_erp(ctx: Context, account_id: str | None = None, kind: str = "orders", 
 def query_gold(ctx: Context, view: str = "account_facts", account_id: str | None = None) -> list[dict]:
     authorize_context(ctx, "query_gold")
     if view not in {"account_facts", "region_summary"}: raise ValueError("invalid view")
-    with db() as conn, conn.cursor() as cur:
-        if view == "account_facts":
-            cur.execute("SELECT * FROM serving.account_features WHERE (%s IS NULL OR account_id = %s)", (account_id, account_id))
-        else: cur.execute("SELECT region, count(*) AS accounts, sum(confirmed_total_vnd) AS confirmed_total_vnd, max(gold_version) AS gold_version FROM serving.account_features GROUP BY region")
-        return [dict(zip([d.name for d in cur.description], row)) for row in cur.fetchall()]
+    if account_id and not re.fullmatch(r"C-[0-9]+", account_id): raise ValueError("invalid account_id")
+    if view == "account_facts":
+        return [pipeline_get(f"/facts/{account_id}")]
+    return pipeline_get("/gold/region_summary").get("rows", [])
 
 @mcp.tool()
 def get_lineage(ctx: Context, limit: int = 20) -> list[dict]:
     authorize_context(ctx, "get_lineage")
-    return []
+    if not 1 <= limit <= 200: raise ValueError("limit must be between 1 and 200")
+    return pipeline_get("/lineage/events", {"limit": limit}).get("events", [])
 
 if __name__ == "__main__":
     uvicorn.run(mcp.streamable_http_app(), host="0.0.0.0", port=8000)

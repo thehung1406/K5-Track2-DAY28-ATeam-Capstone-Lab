@@ -14,6 +14,7 @@ import httpx
 SERVICES = {
     "agent-api": ("AGENT_VIRTUAL_KEY", 1.0),
     "research-agent": ("RESEARCH_VIRTUAL_KEY", 0.5),
+    "mcp-knowledge": ("KNOWLEDGE_VIRTUAL_KEY", float(os.getenv("KNOWLEDGE_KEY_BUDGET", "1.0"))),
 }
 
 def _client() -> httpx.Client:

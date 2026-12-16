@@ -21,17 +21,24 @@ def create_credit_request(conn: Any, account_id: str, requested_vnd: int, reason
     if not reason or len(reason) > 2000 or not KEY_RE.fullmatch(idempotency_key):
         raise ValueError("invalid reason or idempotency_key")
     request_id = "R-" + str(int(hashlib.sha256(idempotency_key.encode()).hexdigest()[:15], 16))
-    with conn.cursor() as cur:
-        cur.execute("SELECT id, status, account_id, requested_vnd, reason FROM erp.credit_requests WHERE idempotency_key = %s FOR UPDATE", (idempotency_key,))
-        existing = cur.fetchone()
-        if existing:
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM crm.accounts WHERE id = %s", (account_id,))
+            if cur.fetchone() is None:
+                raise ValueError("account not found")
+            cur.execute("INSERT INTO erp.credit_requests(id, account_id, requested_vnd, reason, status, idempotency_key) VALUES (%s,%s,%s,%s,'submitted',%s) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, status", (request_id, account_id, requested_vnd, reason, idempotency_key))
+            inserted = cur.fetchone()
+            if inserted:
+                conn.commit()
+                return {"request_id": inserted[0], "status": inserted[1], "created": True, "idempotent_replay": False}
+            cur.execute("SELECT id, status, account_id, requested_vnd, reason FROM erp.credit_requests WHERE idempotency_key = %s", (idempotency_key,))
+            existing = cur.fetchone()
+            if not existing:
+                raise RuntimeError("idempotency conflict row was not visible")
             if existing[2:] != (account_id, requested_vnd, reason):
                 raise ValueError("idempotency key conflicts with the original request")
             conn.commit()
             return {"request_id": existing[0], "status": existing[1], "created": False, "idempotent_replay": True}
-        cur.execute("SELECT 1 FROM crm.accounts WHERE id = %s", (account_id,))
-        if cur.fetchone() is None:
-            raise ValueError("account not found")
-        cur.execute("INSERT INTO erp.credit_requests(id, account_id, requested_vnd, reason, status, idempotency_key) VALUES (%s,%s,%s,%s,'submitted',%s)", (request_id, account_id, requested_vnd, reason, idempotency_key))
-    conn.commit()
-    return {"request_id": request_id, "status": "submitted", "created": True, "idempotent_replay": False}
+    except Exception:
+        conn.rollback()
+        raise
