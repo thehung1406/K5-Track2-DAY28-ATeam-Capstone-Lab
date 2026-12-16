@@ -199,7 +199,7 @@
     },
     {
       "id": 10,
-      "title": "Công cụ bị từ chối theo vai trò",
+      "title": "Công cụ bị từ chối theo vai trò (lũy kế)",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -214,7 +214,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(role,tool)(increase(day28_agent_tool_denied_total[1h])) or sum by(role,tool)(day28_agent_tool_denied_total)"
+          "expr": "sum by(job,role,tool)({__name__=~\"day28_(agent|mcp)_tool_denied_total\"})"
         }
       ]
     },

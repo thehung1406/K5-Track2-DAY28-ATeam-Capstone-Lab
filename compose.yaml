@@ -214,7 +214,11 @@ services:
     ports: ["127.0.0.1:28108:4000"]
     networks: [core-net, agents-net, models, obs-net]
     mem_limit: 2g
-    depends_on: {postgres: {condition: service_healthy}, vllm-embedding: {condition: service_healthy}}
+    depends_on:
+      postgres: {condition: service_healthy}
+      vllm-embedding: {condition: service_healthy}
+      langfuse-web: {condition: service_healthy}
+      langfuse-worker: {condition: service_healthy}
     healthcheck:
       test: [CMD, python3, -c, "import urllib.request as u; u.urlopen('http://localhost:4000/health/liveliness')"]
       interval: 15s
@@ -266,7 +270,10 @@ services:
       retries: 30
 
   mcp-data:
-    build: ./gateway/mcp-data
+    build:
+      context: .
+      dockerfile: gateway/mcp-data/Dockerfile
+    command: [python, platform/mcp_observability.py, gateway/mcp-data/server.py]
     restart: unless-stopped
     depends_on: {pipeline: {condition: service_healthy}}
     ports: ["127.0.0.1:28112:8000"]
@@ -289,7 +296,10 @@ services:
       retries: 30
 
   mcp-knowledge:
-    build: ./gateway/mcp-knowledge
+    build:
+      context: .
+      dockerfile: gateway/mcp-knowledge/Dockerfile
+    command: [python, platform/mcp_observability.py, gateway/mcp-knowledge/server.py]
     restart: unless-stopped
     depends_on: {qdrant: {condition: service_healthy}, litellm: {condition: service_healthy}}
     ports: ["127.0.0.1:28113:8000"]
@@ -310,7 +320,10 @@ services:
       retries: 30
 
   mcp-actions:
-    build: ./gateway/mcp-actions
+    build:
+      context: .
+      dockerfile: gateway/mcp-actions/Dockerfile
+    command: [python, platform/mcp_observability.py, gateway/mcp-actions/server.py]
     restart: unless-stopped
     depends_on: {postgres: {condition: service_healthy}}
     ports: ["127.0.0.1:28114:8000"]
@@ -331,7 +344,9 @@ services:
       retries: 30
 
   research-agent:
-    build: ./gateway/research-agent
+    build:
+      context: .
+      dockerfile: gateway/research-agent/Dockerfile
     restart: unless-stopped
     depends_on: {mcp-knowledge: {condition: service_healthy}}
     ports: ["127.0.0.1:28111:8000"]
@@ -339,6 +354,7 @@ services:
       LITELLM_URL: http://litellm:4000
       LITELLM_BASE_URL: http://litellm:4000/v1
       LITELLM_API_KEY: "${RESEARCH_VIRTUAL_KEY}"
+      A2A_PUBLIC_URL: http://research-agent:8000
       MCP_KNOWLEDGE_URL: http://mcp-knowledge:8000/mcp
       JWT_SECRET: "${JWT_SECRET}"
       A2A_TOKEN: "${A2A_TOKEN}"
@@ -381,6 +397,7 @@ services:
       LITELLM_API_KEY: "${AGENT_VIRTUAL_KEY}"
       MCP_URL: http://litellm:4000/mcp
       MCP_DATA_URL: http://mcp-data:8000/mcp
+      A2A_PUBLIC_URL: http://research-agent:8000
       MCP_KNOWLEDGE_URL: http://mcp-knowledge:8000/mcp
       MCP_ACTIONS_URL: http://mcp-actions:8000/mcp
       A2A_URL: http://research-agent:8000

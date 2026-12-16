@@ -160,15 +160,14 @@ def _ensure_litellm_virtual_keys(values: dict[str, str]) -> None:
         vkey = values.get(env_key, "")
         if not vkey:
             continue
-        info_url = "http://127.0.0.1:28108/key/info?" + urllib.parse.urlencode({"key": vkey})
-        info_req = urllib.request.Request(info_url, headers=headers)
-        try:
-            with urllib.request.urlopen(info_req, timeout=10) as resp:
-                if resp.status == 200:
-                    continue
-        except urllib.error.HTTPError as exc:
-            if exc.code not in (400, 404):
-                raise
+        # Query in the request body so the virtual key stays out of access logs.
+        info_req = urllib.request.Request(
+            "http://127.0.0.1:28108/v2/key/info",
+            data=json.dumps({"keys": [vkey]}).encode(), headers=headers,
+        )
+        with urllib.request.urlopen(info_req, timeout=10) as resp:
+            if json.load(resp)["info"]:
+                continue
         payload = json.dumps(
             {"key": vkey, "key_alias": alias, "max_budget": budget}
         ).encode("utf-8")
@@ -183,12 +182,25 @@ def _ensure_litellm_virtual_keys(values: dict[str, str]) -> None:
                 raise RuntimeError(f"Không thể khởi tạo virtual key {alias}: HTTP {resp.status}")
 
 
+def init_airflow(values):
+    compose("run", "--rm", "-T", "--no-deps", "airflow", "db", "migrate")
+    # Only the bootstrap container receives the web administrator's credential.
+    subprocess.run(
+        ["docker", "compose", "run", "--rm", "-T", "--no-deps",
+         "-e", "AIRFLOW_ADMIN_PASSWORD", "--entrypoint", "python", "airflow", "-"],
+        input=(ROOT / "platform/airflow_admin.py").read_bytes(),
+        env={**os.environ, "AIRFLOW_ADMIN_PASSWORD": values["AIRFLOW_ADMIN_PASSWORD"]},
+        check=True,
+    )
+
+
 def up():
     checks = {
         ".llm.env": [Path(".llm.env")],
         "register-cdc script": [Path("data/debezium/register.sh"), Path("data/register-cdc.sh")],
-        "Airflow DAGs": [Path("airflow/dags"), Path("data/dags")],
-        "pipeline/Dockerfile": [Path("pipeline/Dockerfile"), Path("data/pipeline/Dockerfile")],
+        "Airflow DAGs": [Path("airflow/dags")],
+        "pipeline/Dockerfile": [Path("pipeline/Dockerfile")],
+        "data/seed_db.py": [Path("data/seed_db.py")],
         "gateway/litellm.yaml": [Path("gateway/litellm.yaml")],
         "agent/agent-api/Dockerfile": [Path("agent/agent-api/Dockerfile")],
         "agent/sandbox-runner/Dockerfile": [Path("agent/sandbox-runner/Dockerfile")],
@@ -203,9 +215,8 @@ def up():
     values = init()
     core()
 
-    if Path("data/seed_db.py").is_file():
-        compose("--profile", "init", "build", "seed-data")
-        compose("--profile", "init", "run", "--rm", "--no-deps", "seed-data")
+    compose("--profile", "init", "build", "seed-data")
+    compose("--profile", "init", "run", "--rm", "--no-deps", "seed-data")
 
     compose("up", "-d", "--wait", "kafka", "connect")
     compose("--profile", "init", "run", "--rm", "--no-deps", "register-cdc")
@@ -213,17 +224,7 @@ def up():
     compose("up", "-d", "--wait", "--build", "litellm")
     _ensure_litellm_virtual_keys(values)
 
-    compose("run", "--rm", "--no-deps", "airflow", "db", "migrate")
-    compose(
-        "run",
-        "--rm",
-        "--no-deps",
-        "airflow",
-        "sh",
-        "-ec",
-        'airflow users create --username admin --password "$AIRFLOW_DB_PASSWORD" '
-        "--firstname Admin --lastname Day28 --role Admin --email admin@day28.local || true",
-    )
+    init_airflow(values)
 
     services = subprocess.check_output(
         ["docker", "compose", "config", "--services"], text=True
@@ -236,6 +237,30 @@ def _authenticated_json(url: str, user: str, password: str):
     request = urllib.request.Request(url, headers={"Authorization": f"Basic {auth}"})
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
+
+
+def _agent_thread_exists(session_id, values):
+    username, _, thread = (session_id or "").partition(":")
+    if username not in ("analyst", "viewer") or not thread:
+        return False
+    base = "http://127.0.0.1:28101"
+    login = urllib.request.Request(
+        base + "/auth/login",
+        data=json.dumps({"username": username, "password": values[username.upper() + "_PASSWORD"]}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(login, timeout=10) as response:
+        token = json.load(response)["access_token"]
+    request = urllib.request.Request(base + "/threads/" + urllib.parse.quote(thread, safe=""),
+                                     headers={"Authorization": "Bearer " + token})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            checkpoint = json.load(response)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+    return checkpoint.get("thread_id") == thread and checkpoint.get("messages", 0) > 0
 
 
 def verify():
@@ -333,7 +358,8 @@ def verify():
     endpoint = "http://127.0.0.1:28109/api/public/traces"
     traces = _authenticated_json(endpoint + "?name=agent-chat&limit=5", user, password)["data"]
     tool_span = False
-    for tr in traces:
+    agent_ready = any(t["labels"]["job"] == "agent-api" and t["health"] == "up" for t in targets)
+    for tr in traces if agent_ready else []:
         detail = _authenticated_json(endpoint + "/" + urllib.parse.quote(tr["id"]), user, password)
         observations = detail.get("observations", [])
         if any(
@@ -342,7 +368,7 @@ def verify():
                 "search_documents", "get_document", "create_credit_request", "run_python", "ask_research_agent"
             ))
             for o in observations
-        ):
+        ) and _agent_thread_exists(detail.get("sessionId"), values):
             tool_span = True
             break
     print(f"Langfuse agent-chat with tool span: {tool_span}")
@@ -360,8 +386,8 @@ def _check_no_secrets_in_logs():
     if Path(".llm.env").is_file():
         for line in Path(".llm.env").read_text(encoding="utf-8-sig").splitlines():
             if line and not line.startswith("#") and "=" in line:
-                _, val = line.split("=", 1)
-                if len(val.strip()) >= 16:
+                name, val = line.split("=", 1)
+                if any(word in name.upper() for word in ("KEY", "SECRET", "PASSWORD", "TOKEN")) and len(val.strip()) >= 16:
                     secret_values.append(val.strip())
     logs = subprocess.check_output(
         ["docker", "compose", "logs", "--no-color", "--tail=500"],

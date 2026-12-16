@@ -1,0 +1,34 @@
+2026-12-16T08:36:25.4744056+07:00 Gateway d03c5b8, Data a4be4ed, platform local changes.
+mcp-data tools/list: describe_dataset, read_crm, read_erp, query_gold, get_lineage
+PASS analytical CRM lookup from Postgres
+mcp-knowledge tools/list: search_documents, get_document
+mcp-actions tools/list: create_credit_request_tool
+PASS live tool counter increased for read_crm
+agent-api: down
+litellm: up
+mcp-actions: up
+mcp-data: up
+mcp-knowledge: up
+pipeline: up
+prometheus: up
+qdrant: up
+research-agent: up
+sandbox-runner: down
+8/10 targets up
+7/15 Grafana panels returning finite data
+Panels with samples: 1, 3, 4, 9, 11, 14, 15
+[PASS] Check 1 (Source update -> Gold): C-1001 gold_version 0 -> 1, credit_vnd=333000000
+[PASS] Check 2b (Recovered after fix): gold_version 1 -> 2
+[PASS] Check 3 (Delete propagation): C-999999 appeared then disappeared (404) from Gold
+[PASS] Check 4 (Bronze idempotency): total_rows=2748, changed=False
+PASS MCP viewer denied ERP and still permitted CRM with telemetry enabled.
+[PASS] Check 2a (Contract fail): HTTP 422 returned, failed=[{"dataset": "accounts", "check": "accounts_credit_within_segment_cap", "description": "credit_vnd kh\u00f4ng \u0111\u01b0\u1ee3c v\u01b0\u1ee3t tr\u1ea7n ph\u00e2n kh\u00fac (sme<=400tr, mid<=2ty, enterprise<=10ty)", "violations": 1, "passed": false}]
+After workload: gateway alias embed returned HTTP 200 with 384 dimensions.
+Data document steps docs_bronze/docs_silver/docs_contract/docs_embed each returned HTTP 200.
+Viewer semantic search returned three viewer-visible documents using real embeddings and Qdrant.
+After indexing and semantic search: 11/15 dashboard panels with finite samples: [1, 2, 3, 4, 6, 7, 8, 9, 11, 14, 15]
+2026-12-16T01:40:30.303962+00:00
+Provisioned Grafana dashboard day28: 12/15 panels with finite live samples; IDs [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 14, 15].
+Panel 10: confirmed viewer/read_erp denial at MCP.
+Targets UP: litellm, mcp-actions, mcp-data, mcp-knowledge, pipeline, prometheus, qdrant, research-agent
+Targets DOWN: agent-api, sandbox-runner

@@ -33,16 +33,26 @@ make models   # Tải mô hình embedding 384 chiều vào ./models/embed (chỉ
 make up       # Khởi động idempotent toàn bộ 22 container theo thứ tự phụ thuộc
 make test     # Chạy 10 case chấp nhận + quét log đảm bảo không lộ khóa
 make verify   # Tự kiểm CP1 + CP6 (10/10 target up, >= 12 panel có dữ liệu, trace agent-chat)
+make verify-alerts  # Dừng pipeline thật, quan sát hai alert rồi khởi động lại (khoảng 17 phút)
 make status   # Xem trạng thái toàn bộ container
 make stop     # Tạm dừng container
 make down     # Gỡ container & mạng (giữ volume; thêm `docker compose down -v` khi thử máy trống CP7)
 ```
+
+Lần đầu chạy, `make init` sinh `AIRFLOW_ADMIN_PASSWORD` trong `.env`. Bước khởi tạo Airflow tạo tài khoản web `admin` hoặc thay mật khẩu rỗng từ bản cũ. Tài khoản đã có mật khẩu hợp lệ tiếp tục dùng mật khẩu hiện tại. Compose chờ cả Langfuse web và worker healthy trước khi khởi động LiteLLM.
 
 ## 3. Đối chiếu bằng chứng CP1 & CP6
 
 - **CP1 (`evidence/cp1-core.txt`)**: kiểm tra `wal_level=logical`, extension `vector`, 5 DB, 7 role tối thiểu quyền (`agent_app` chỉ `INSERT` trên `erp.credit_requests`, không `UPDATE`/`DELETE`), publication `day28_publication`, 3 bucket MinIO (`lake`, `artifacts`, `langfuse`), Qdrant trả `401` khi thiếu `api-key` và `200` khi có `api-key`, `vllm-embedding` trả vector đúng `384` chiều.
 - **CP6 (`evidence/cp6-observability.txt`)**:
   - `promtool check config` và `promtool test rules slo.test.yml` kiểm chứng 7 rule SLO (`day28:chat_availability_1h`, `day28:chat_p95_5m`, `ChatAvailabilityLow`, `ChatLatencyHigh`, `PipelineStalled`, `PipelineErrors`, `ScrapeDown`), bao gồm trường hợp nguồn nhàn rỗi có nhịp tim `bronze` không báo giả.
-  - Thực nghiệm bật/tắt `pipeline` trên mạng `obs-net`: khi `pipeline` chạy và tăng nhịp `bronze`, `ScrapeDown` và `PipelineStalled` ở trạng thái `inactive`; khi tắt `pipeline`, `up{job="pipeline"}=0` làm cảnh báo chuyển sang `pending` rồi `firing` sau `1m`.
-  - Grafana (`127.0.0.1:28105`) tự động nạp datasource `Prometheus` (`uid: day28-prom`) và dashboard `Day 28 · Trợ lý dữ liệu` (15 panel).
-  - Langfuse (`127.0.0.1:28109`) + ClickHouse + Redis + MinIO bucket `langfuse` ghi nhận và truy vấn thành công trace `agent-chat` có span công cụ.
+  - Chạy `make verify-alerts` khi pipeline, Kafka, MinIO và Prometheus đang hoạt động. Script gọi bước bronze, dừng pipeline, chờ cả hai cảnh báo firing, khởi động lại rồi xác nhận cả hai trở về inactive. Bằng chứng chạy với pipeline của nhánh Data nằm trong [log vòng đời cảnh báo](../evidence/cp6-observability-live.txt).
+  - Grafana tại cổng 28105 nạp datasource Prometheus và dashboard 15 panel. `make verify` kiểm tra số panel có mẫu hữu hạn và trạng thái của cả 10 target sau khi ghép nhánh.
+  - Trace ở mục 5 của [bằng chứng CP6](../evidence/cp6-observability.txt) được gửi trực tiếp qua API ingestion để kiểm đường lưu trữ Langfuse. Nghiệm thu tích hợp cần trace do Agent API sinh khi xử lý một lượt chat thật.
+  - Các lần khởi tạo trên volume mới, kiểm tra tài khoản Airflow và cấp virtual key được ghi trong [kết quả khởi động phần platform](../evidence/cp7-platform.txt).
+
+### Ghép nhánh Gateway
+
+Bốn image Gateway dùng thư mục gốc repo làm build context để lấy được `gateway/`, `shared/` và `research_agent/`. Compose khởi chạy ba MCP qua `platform/mcp_observability.py`. Bộ khởi chạy dùng chính FastMCP của Gateway, thêm `/health`, `/metrics` và đếm lượt gọi theo tên công cụ và lượt từ chối theo vai trò. Research agent dùng hai endpoint có sẵn.
+
+Lần tích hợp với Data `a4be4ed` và Gateway `d03c5b8` đã đo được 8/10 target UP và 12/15 panel trên dashboard Grafana có dữ liệu hữu hạn sau khi tạo lưu lượng thật. Hai target còn lại là `agent-api` và `sandbox-runner` của issue #5. Xem [kết quả đo Prometheus và phép thử MCP](../evidence/cp6-observability-gateway.txt).
