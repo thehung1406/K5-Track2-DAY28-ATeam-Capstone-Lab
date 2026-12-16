@@ -1,0 +1,19 @@
+groups:
+  - name: day28
+    rules:
+      - record: day28:chat_availability_1h
+        expr: ((sum(increase(day28_agent_chats_total{outcome=~"ok|success|done|approval_required"}[1h])) or (0 * sum(increase(day28_agent_chats_total[1h])))) / (sum(increase(day28_agent_chats_total[1h])) > 0)) or ((sum(day28_agent_chats_total{outcome=~"ok|success|done|approval_required"}) or (0 * sum(day28_agent_chats_total))) / (sum(day28_agent_chats_total) > 0))
+      - record: day28:chat_p95_5m
+        expr: histogram_quantile(0.95, sum by(le) (rate(day28_agent_chat_seconds_bucket[5m])))
+      - alert: ChatAvailabilityLow
+        expr: day28:chat_availability_1h < 0.99 and sum(increase(day28_agent_chats_total[1h])) >= 10
+      - alert: ChatLatencyHigh
+        expr: day28:chat_p95_5m > 20 and sum(increase(day28_agent_chat_seconds_count[5m])) >= 5
+      - alert: PipelineStalled
+        expr: (sum(increase(day28_pipeline_steps_total{step="bronze",outcome="ok"}[15m])) or vector(0)) == 0
+        for: 1m
+      - alert: PipelineErrors
+        expr: sum(increase(day28_pipeline_steps_total{outcome=~"error|failed"}[10m])) > 0
+      - alert: ScrapeDown
+        expr: up == 0
+        for: 1m
