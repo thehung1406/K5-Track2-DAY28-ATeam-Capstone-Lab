@@ -1,0 +1,27 @@
+2026-12-15T20:40:05.2400719+07:00
+Platform startup checks on a new, isolated Compose project and newly created volumes.
+Base: platform df17cdd with local changes, Data a4be4ed. Host ports allocated separately for the experiment.
+Scope: platform and Data integration. Full CP7 requires the production Gateway and Agent branches, model credentials and acceptance runner.
+Airflow migrate + admin bootstrap run 1 passed
+Airflow migrate + admin bootstrap run 2 passed
+PASS one active Admin; configured password valid; empty password rejected
+   key_alias    | max_budget | count 
+----------------+------------+-------
+ agent-api      |          1 |     1
+ mcp-knowledge  |          1 |     1
+ pipeline       |          1 |     1
+ research-agent |        0.5 |     1
+(4 rows)
+
+langfuse-web healthy
+langfuse-worker healthy
+litellm healthy
+PASS legacy empty password repaired
+LiteLLM used a temporary embedding-only config for this platform check. No external chat model was configured.
+ok
+Ran 6 tests in 2.695s
+OK
+[PASS] Found all 3 CDC topics: vin.crm.accounts, vin.erp.orders, vin.erp.credit_requests
+[PASS] Live CDC update captured for C-1001 (credit_vnd=123000000) and restored
+PASS HTTP 200, alias embed via budgeted pipeline key, dimensions=384
+PASS log scan

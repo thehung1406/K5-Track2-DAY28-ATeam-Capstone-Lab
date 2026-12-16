@@ -8,3 +8,11 @@ __pycache__
 .llm.env
 volumes
 models
+.env
+.llm.env
+*.env
+.work
+models
+volumes
+.venv
+**/__pycache__

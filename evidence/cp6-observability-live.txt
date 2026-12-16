@@ -1,0 +1,16 @@
+Platform df17cdd + Data a4be4ed; isolated project, fresh volumes.
+2026-12-15T20:33:37+07:00 POST /steps/bronze HTTP 200, changed=True
+2026-12-15T20:33:52+07:00 POST /steps/bronze HTTP 200, changed=False
+2026-12-15T20:33:52+07:00 up=1 alerts={'PipelineStalled': 'firing', 'ScrapeDown': 'inactive'}
+2026-12-15T20:34:07+07:00 up=1 alerts={'PipelineStalled': 'inactive', 'ScrapeDown': 'inactive'}
+2026-12-15T20:34:09+07:00 up=1 alerts={'PipelineStalled': 'inactive', 'ScrapeDown': 'inactive'}
+2026-12-15T20:34:14+07:00 up=0 alerts={'PipelineStalled': 'inactive', 'ScrapeDown': 'inactive'}
+2026-12-15T20:34:19+07:00 up=0 alerts={'PipelineStalled': 'inactive', 'ScrapeDown': 'pending'}
+2026-12-15T20:35:14+07:00 up=0 alerts={'PipelineStalled': 'inactive', 'ScrapeDown': 'firing'}
+2026-12-15T20:48:55+07:00 up=0 alerts={'PipelineStalled': 'pending', 'ScrapeDown': 'firing'}
+2026-12-15T20:49:55+07:00 up=0 alerts={'PipelineStalled': 'firing', 'ScrapeDown': 'firing'}
+2026-12-15T20:50:07+07:00 POST /steps/bronze HTTP 200, changed=True
+2026-12-15T20:50:22+07:00 POST /steps/bronze HTTP 200, changed=False
+2026-12-15T20:50:22+07:00 up=1 alerts={'PipelineStalled': 'firing', 'ScrapeDown': 'inactive'}
+2026-12-15T20:50:37+07:00 up=1 alerts={'PipelineStalled': 'inactive', 'ScrapeDown': 'inactive'}
+2026-12-15T20:50:37+07:00 PASS: both alerts fired and resolved against the live pipeline.
