@@ -17,6 +17,19 @@ def test_restricted_tools_are_denied():
         require_tool("viewer", "create_credit_request")
     require_tool("analyst", "create_credit_request")
 
+@pytest.mark.parametrize(("role", "tool", "allowed"), [
+    ("viewer", "describe_dataset", True), ("research", "describe_dataset", True),
+    ("research", "search_documents", True), ("research", "read_erp", False),
+    ("viewer", "read_erp", False), ("analyst", "read_erp", True),
+    ("admin", "create_credit_request", True), ("research", "create_credit_request", False),
+])
+def test_complete_tool_role_matrix(role, tool, allowed):
+    if allowed:
+        require_tool(role, tool)
+    else:
+        with pytest.raises(PermissionError):
+            require_tool(role, tool)
+
 def test_qdrant_request_validates_dimension_and_category():
     request = search_request("research", [0.0] * VECTOR_SIZE, category="credit")
     assert request["filter"]["must"][-1]["match"]["value"] == "credit"

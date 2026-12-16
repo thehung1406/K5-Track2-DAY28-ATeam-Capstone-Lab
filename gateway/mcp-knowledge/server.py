@@ -10,6 +10,7 @@ def qclient(): return QdrantClient(url=os.environ.get("QDRANT_URL", "http://qdra
 
 @mcp.tool()
 def search_documents(ctx: Context, query: str, top_k: int = 4, category: str | None = None) -> list[dict]:
+    """Retrieve policy documents using a Qdrant role filter applied in the query."""
     claims = authorize_context(ctx, "search_documents")
     if not query or len(query) > 2000: raise ValueError("query is required and must be <= 2000 characters")
     response = httpx.post(os.environ.get("LITELLM_URL", "http://litellm:4000") + "/v1/embeddings", headers={"Authorization": "Bearer " + os.environ["LITELLM_API_KEY"]}, json={"model":"embed","input":[query]}, timeout=60)
@@ -20,6 +21,7 @@ def search_documents(ctx: Context, query: str, top_k: int = 4, category: str | N
 
 @mcp.tool()
 def get_document(ctx: Context, doc_id: str) -> dict:
+    """Retrieve one policy document subject to the caller's visibility filter."""
     claims = authorize_context(ctx, "get_document")
     result = qclient().scroll(collection_name=os.environ.get("QDRANT_COLLECTION", "docs"), scroll_filter={"must":[{"key":"doc_id","match":{"value":doc_id}},{"key":"min_role","match":{"any":sorted(allowed_document_roles(claims.role))}}]}, limit=1, with_payload=True)[0]
     if not result: raise ValueError("document not found")

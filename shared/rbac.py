@@ -2,7 +2,7 @@ from __future__ import annotations
 
 ROLE_RANK = {"viewer": 0, "research": 0, "analyst": 1, "admin": 2}
 TOOL_ROLES = {
-    "describe_dataset": {"viewer", "analyst", "admin"},
+    "describe_dataset": {"viewer", "analyst", "admin", "research"},
     "read_crm": {"viewer", "analyst", "admin"},
     "read_erp": {"analyst", "admin"},
     "query_gold": {"viewer", "analyst", "admin"},
