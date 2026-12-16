@@ -1,4 +1,13 @@
 .git
+.pytest_cache
+__pycache__
+*.pyc
+.work
+.venv
+.env
+.llm.env
+volumes
+models
 .env
 .llm.env
 *.env

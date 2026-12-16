@@ -1,0 +1,47 @@
+Member C final remediation evidence — 2026-12-16 (Asia/Saigon)
+
+Scope: final PR remediation, disposable integration and source verification. No live provider, embedding, LiteLLM proxy or full-team result is claimed.
+
+Environment:
+- Docker Desktop 4.65.0 / Engine 29.2.1 / context desktop-linux: available.
+- Platform reference inspected: origin/platform/NgoDuyKhanh-2A202603870.
+- Data reference inspected: origin/feat/B-Data.
+- Base reference: f76d319.
+
+Offline verification:
+- `python -m pytest tests/member_c -q`: 21 passed, 1 skipped (host JWT dependency unavailable).
+- Disposable packaged-image run with PyJWT: `24 passed` (JWT regression included).
+- `python -m compileall -q shared gateway research_agent`: PASS.
+- `git diff --check`: PASS.
+- Redacted secret scan: no credential matches; `.env`, `.llm.env`, `.work/` ignored.
+
+Docker/runtime verification:
+- Four Gateway images rebuilt successfully after second-review remediation; redundant COPY directives removed.
+- Runtime imports passed inside the packaged images.
+- FastMCP servers bind Uvicorn to `0.0.0.0:8000`.
+
+Disposable live verification:
+- Qdrant v1.20.3: missing key 401, invalid key 401, valid key 200.
+- PostgreSQL v16: first idempotent insert plus identical replay returned one request ID and independent count 1; conflicting payload rejected.
+- PostgreSQL concurrency: two independent connections using rebuilt Actions image returned one `created=True` result and one identical `idempotent_replay=True` result; independent count 1.
+- Data MCP SDK initialize/tools/list: five tools discovered; analyst `read_crm` succeeded; viewer `read_erp` was denied.
+- Actions MCP SDK tools/list: exactly `create_credit_request`; `create_credit_request_tool` absent. Invalid-token call returned a tool error and created no row.
+- Research Agent card: HTTP 200 in disposable container; packaged image imports MCP SDK client.
+
+Remediations:
+- Actions uses explicit FastMCP name `create_credit_request`.
+- PostgreSQL uses `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING RETURNING`, replay comparison and rollback on failure.
+- Provisioning includes `mcp-knowledge` / `KNOWLEDGE_VIRTUAL_KEY` with configurable local default budget.
+- mcp-data uses explicit allowlisted SQL clauses and Pipeline `/facts`, `/gold/region_summary`, `/lineage/events` with `PIPELINE_TOKEN`.
+- A2A uses internal `http://research-agent:8000`, timing-safe token comparison, params validation, MCP error handling and failed-task metrics.
+- A2A retrieval uses `streamablehttp_client`/`ClientSession`; malformed JSON-RPC, top-level errors, tool errors and empty/malformed sources fail before the LLM request.
+- Gold contract rejects missing `account_id` for facts and preserves `gold_version`; research is explicitly permitted to call `describe_dataset`.
+- LiteLLM configuration enables Prometheus and Langfuse callbacks; provider/Langfuse runtime remains external.
+- Obsolete `mcp_servers/app.py` adapter removed.
+
+External dependencies still pending:
+- LiteLLM health, virtual-key API execution, embedding alias and `/mcp` proxy runtime.
+- Full Data pipeline/document indexing and grounded A2A synthesis.
+- Member D backend authorization (C26).
+
+No credentials, bearer tokens, provider keys or synthetic live claims are included.
