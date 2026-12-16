@@ -31,7 +31,7 @@ async def _retrieve_documents(question: str, token: str) -> list[dict]:
                 if text:
                     value = json.loads(text)
                     documents.extend(value if isinstance(value, list) else [value])
-            if not documents or any(not isinstance(doc, dict) or not doc.get("id") for doc in documents):
+            if not documents or any(not isinstance(doc, dict) or not (doc.get("id") or doc.get("doc_id")) for doc in documents):
                 raise RuntimeError("knowledge returned no or malformed sources")
             return documents
 

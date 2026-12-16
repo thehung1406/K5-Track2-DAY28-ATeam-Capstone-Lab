@@ -9,8 +9,8 @@ git clone https://github.com/thehung1406/K5-Track2-DAY28-ATeam-Capstone-Lab.git
 cd K5-Track2-DAY28-ATeam-Capstone-Lab
 python -m pip install huggingface_hub
 # Tạo .llm.env chứa khóa mô hình của bạn (chmod 600, đã gitignore), ví dụ:
-# LLM_MODEL=openrouter/anthropic/claude-3.5-haiku
-# OPENROUTER_API_KEY=<khoa_cua_nhom>
+# LLM_MODEL=openrouter/anthropic/claude-haiku-4.5
+# LLM_API_KEY=<khoa_cua_nhom>
 make up
 make test
 make verify
@@ -44,9 +44,9 @@ Các dịch vụ nội bộ **không mở cổng host**: `postgres`, `kafka`, `v
 | Vai | Phụ trách | Nhánh | Phạm vi chính | Review chéo |
 |---|---|---|---|---|
 | **A · Platform + Observability** | Ngô Duy Khánh (`2A202603870`, `@dkhanhdev`) | `platform/NgoDuyKhanh-2A202603870` | Compose 22 container, mạng/volume/healthcheck, Postgres roles/schema, MinIO, `vllm-embedding`, Makefile, Prometheus/SLO, Grafana, Langfuse/ClickHouse/Redis | Review `data` (`@TungCTT`) |
-| **B · Data + Lakehouse** | Tùng (`@TungCTT`) | `feat/B-Data` | Generator xác định, Debezium CDC, Bronze/Silver/Contract/Gold/Publish, 2 DAG Airflow, Qdrant docs | Review `platform` (`@dkhanhdev`) |
-| **C · Gateway + MCP + A2A** | Trình (`@DangTrinhdzZz`) | `gateway` | LiteLLM (`llm`, `embed`, virtual keys, `/mcp`), JWT 2 lớp + RBAC, 3 MCP server, `research-agent` | Review `agent` (`@thehung1406`) |
-| **D · Agent + Test + Báo cáo** | Hùng (`@thehung1406`) | `agent` | `agent-api` (LangGraph Postgres memory + HITL), `sandbox-runner`, 10 case `make test`, báo cáo & demo | Review `gateway` (`@DangTrinhdzZz`) |
+| **B · Data + Lakehouse** | Cao Thanh Tùng (`2A202603982`, `@TungCTT`) | `feat/B-Data` | Generator xác định, Debezium CDC, Bronze/Silver/Contract/Gold/Publish, 2 DAG Airflow, Qdrant docs | Review `platform` (`@dkhanhdev`) |
+| **C · Gateway + MCP + A2A** | Triệu Hải Đăng Trình (`2A202603874`, `@DangTrinhdzZz`) | `gateway` | LiteLLM (`llm`, `embed`, virtual keys, `/mcp`), JWT 2 lớp + RBAC, 3 MCP server, `research-agent` | Review `agent` (`@thehung1406`) |
+| **D · Agent + Test + Báo cáo** | Phạm Thế Hùng (`2A202603778`, `@thehung1406`) | `agent` | `agent-api` (LangGraph Postgres memory + HITL), `sandbox-runner`, 10 case `make test`, báo cáo & demo | Review `gateway` (`@DangTrinhdzZz`) |
 
 ## Kiến trúc tổng quan
 

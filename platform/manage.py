@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -146,8 +147,9 @@ def _ensure_litellm_virtual_keys(values: dict[str, str]) -> None:
     master_key = values.get("LITELLM_MASTER_KEY", "")
     if not master_key:
         return
+    agent_budget = float(os.getenv("AGENT_KEY_BUDGET", "2.5"))
     key_specs = [
-        ("AGENT_VIRTUAL_KEY", "agent-api", 1.0),
+        ("AGENT_VIRTUAL_KEY", "agent-api", agent_budget),
         ("RESEARCH_VIRTUAL_KEY", "research-agent", 0.5),
         ("PIPELINE_VIRTUAL_KEY", "pipeline", 1.0),
         ("KNOWLEDGE_VIRTUAL_KEY", "mcp-knowledge", 1.0),
@@ -156,6 +158,15 @@ def _ensure_litellm_virtual_keys(values: dict[str, str]) -> None:
         "Authorization": f"Bearer {master_key}",
         "Content-Type": "application/json",
     }
+    mcp_server_ids: list[str] = []
+    try:
+        srv_req = urllib.request.Request("http://127.0.0.1:28108/v1/mcp/server", headers=headers)
+        with urllib.request.urlopen(srv_req, timeout=10) as resp:
+            servers = json.load(resp)
+            mcp_server_ids = [s["server_id"] for s in servers if isinstance(s, dict) and s.get("server_id")]
+    except Exception:
+        mcp_server_ids = []
+
     for env_key, alias, budget in key_specs:
         vkey = values.get(env_key, "")
         if not vkey:
@@ -165,21 +176,36 @@ def _ensure_litellm_virtual_keys(values: dict[str, str]) -> None:
             "http://127.0.0.1:28108/v2/key/info",
             data=json.dumps({"keys": [vkey]}).encode(), headers=headers,
         )
+        exists = False
         with urllib.request.urlopen(info_req, timeout=10) as resp:
             if json.load(resp)["info"]:
-                continue
-        payload = json.dumps(
-            {"key": vkey, "key_alias": alias, "max_budget": budget}
-        ).encode("utf-8")
-        gen_req = urllib.request.Request(
-            "http://127.0.0.1:28108/key/generate",
-            data=payload,
-            headers=headers,
-            method="POST",
-        )
-        with urllib.request.urlopen(gen_req, timeout=15) as resp:
-            if resp.status not in (200, 201):
-                raise RuntimeError(f"Không thể khởi tạo virtual key {alias}: HTTP {resp.status}")
+                exists = True
+        if not exists:
+            body: dict = {"key": vkey, "key_alias": alias, "max_budget": budget}
+            if alias == "agent-api" and mcp_server_ids:
+                body["object_permission"] = {"mcp_servers": mcp_server_ids}
+            gen_req = urllib.request.Request(
+                "http://127.0.0.1:28108/key/generate",
+                data=json.dumps(body).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(gen_req, timeout=15) as resp:
+                if resp.status not in (200, 201):
+                    raise RuntimeError(f"Không thể khởi tạo virtual key {alias}: HTTP {resp.status}")
+        elif alias == "agent-api":
+            upd_body: dict = {"key": vkey, "max_budget": budget}
+            if mcp_server_ids:
+                upd_body["object_permission"] = {"mcp_servers": mcp_server_ids}
+            upd_req = urllib.request.Request(
+                "http://127.0.0.1:28108/key/update",
+                data=json.dumps(upd_body).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(upd_req, timeout=15) as resp:
+                if resp.status not in (200, 201):
+                    raise RuntimeError(f"Không thể cập nhật quyền/ngân sách cho key {alias}: HTTP {resp.status}")
 
 
 def init_airflow(values):
@@ -192,6 +218,65 @@ def init_airflow(values):
         env={**os.environ, "AIRFLOW_ADMIN_PASSWORD": values["AIRFLOW_ADMIN_PASSWORD"]},
         check=True,
     )
+
+
+def _bootstrap_lakehouse(values: dict[str, str]) -> None:
+    """Ensure Gold publication and Qdrant docs index exist immediately after `make up`."""
+    token = values.get("PIPELINE_TOKEN", "")
+    qdrant_key = values.get("QDRANT_API_KEY", "")
+    if not token:
+        return
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+    def _run_step(step: str) -> dict:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:28116/steps/{step}",
+            data=json.dumps({"airflow_run_id": "bootstrap-up"}).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            return json.load(resp)
+
+    need_gold = False
+    try:
+        pub_req = urllib.request.Request("http://127.0.0.1:28116/publication", headers=headers)
+        with urllib.request.urlopen(pub_req, timeout=10) as resp:
+            if resp.status != 200:
+                need_gold = True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            need_gold = True
+        else:
+            raise
+
+    if need_gold:
+        for _ in range(15):
+            if _run_step("bronze").get("changed"):
+                break
+            time.sleep(3)
+        for step in ("silver", "contract", "gold", "publish"):
+            _run_step(step)
+
+    need_docs = False
+    try:
+        q_req = urllib.request.Request(
+            "http://127.0.0.1:28107/collections/docs",
+            headers={"api-key": qdrant_key},
+        )
+        with urllib.request.urlopen(q_req, timeout=10) as resp:
+            info = json.load(resp)
+            if (info.get("result") or {}).get("points_count", 0) == 0:
+                need_docs = True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            need_docs = True
+        else:
+            raise
+
+    if need_docs:
+        for step in ("docs_bronze", "docs_silver", "docs_contract", "docs_embed"):
+            _run_step(step)
 
 
 def up():
@@ -230,6 +315,7 @@ def up():
         ["docker", "compose", "config", "--services"], text=True
     ).splitlines()
     compose("up", "-d", "--wait", "--build", *services)
+    _bootstrap_lakehouse(values)
 
 
 def _authenticated_json(url: str, user: str, password: str):

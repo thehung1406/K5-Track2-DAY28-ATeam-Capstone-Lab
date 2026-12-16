@@ -1,0 +1,41 @@
+CP5 · Agent, Memory, HITL, Strict MCP Proxy, Sandbox & Langfuse Evidence
+Timestamp: 2026-12-16T13:46:30+07:00
+Branch: agent (Member D: Pham The Hung - 2A202603778 - @thehung1406)
+Scope: Local live runtime verification + offline containerized unit tests (GitHub Actions CI is not configured in this repository: CI = N/A).
+LLM Model: openrouter/anthropic/claude-haiku-4.5 (via LiteLLM alias `llm`)
+
+1. Strict LiteLLM MCP Proxy Verification (NO silent fallback to direct MCP; agent-api key granted object_permission.mcp_servers)
+- STRICT_PROXY_ANALYST_CRM (`read_crm` via http://litellm:4000/mcp + x-mcp-mcp_data-authorization): PASS
+- STRICT_PROXY_ANALYST_ERP (`read_erp` via http://litellm:4000/mcp + x-mcp-mcp_data-authorization): PASS
+- STRICT_PROXY_VIEWER_DOCS (`search_documents` via http://litellm:4000/mcp + x-mcp-mcp_knowledge-authorization): PASS
+- STRICT_PROXY_VIEWER_CRM (`read_crm` via http://litellm:4000/mcp + x-mcp-mcp_data-authorization): PASS
+- STRICT_PROXY_VIEWER_ERP_DENIED: PASS (PermissionError: role viewer is not allowed to call read_erp)
+- STRICT_PROXY_VIEWER_ACTIONS_DENIED: PASS (PermissionError: role viewer is not allowed to call create_credit_request)
+- STRICT_PROXY_BAD_JWT_CRM_DENIED: PASS (PermissionError: Unauthorized)
+
+2. HITL Bypass Prevention & Resume State Enforcement
+- POST /tools/call {"tool": "create_credit_request"} as analyst -> HTTP 403 (0 ERP rows created)
+- POST /tools/call {"tool": "create_credit_request"} as viewer -> HTTP 403 (0 ERP rows created)
+- POST /chat/resume on non-interrupted thread -> HTTP 409 Conflict
+- POST /chat/resume duplicate after already approved -> HTTP 409 Conflict (still 1 ERP row)
+- POST /chat/resume as viewer -> HTTP 403 Forbidden
+
+3. Sandbox Hardening Probes (via agent-api -> sandbox-runner -> disposable python:3.12-slim; log_config max-size=1m + bounded stream reader)
+- GET /sandbox/probe -> HTTP 200: {"kernel": "6.18.33.2-microsoft-standard-WSL2", "runtime": "runc"}
+- UID/GID (`os.getuid(), os.getgid()`): exit_code=0, stdout="65534 65534", runtime=runc, seconds=0.652
+- Read-only root FS (`open('/root_test', 'w')`): exit_code=1, stderr="OSError: [Errno 30] Read-only file system", seconds=0.603
+- /tmp noexec (`chmod +x /tmp/t.sh && /tmp/t.sh`): exit_code=1, stderr="PermissionError: [Errno 13] Permission denied", seconds=1.135
+- Network disabled (`urllib.request.urlopen('https://example.com', timeout=3)`): exit_code=1, stderr="socket.gaierror: [Errno -3] Temporary failure in name resolution", seconds=1.205
+- Execution timeout (`time.sleep(15)` with 10s limit): exit_code=137, timed_out=True, seconds=10.465
+
+4. Langfuse Unified Trace Sample (backend tool SPANs + LiteLLM GENERATIONs joined via trace_id + traceparent)
+- Trace ID: 63c47fc9a4144ece94c4497dccfa30f0 | Session: analyst:c5-dcadf30c | Latency: 15.89s | Cost: $0.02228
+  Observations: litellm:agent-api (GENERATION), read_crm (SPAN), read_erp (SPAN), query_gold (SPAN), search_documents (SPAN), litellm:agent-api (GENERATION)
+- Screenshot captured (redacted): submission/langfuse-trace.png
+
+5. Offline Containerized Unit & Regression Tests (NOT GitHub CI)
+- `pytest -q tests/test_agent_unit.py tests/member_c` inside `vin-day28-agent-api`: 31 passed, 3 skipped (docker SDK tests)
+- `pytest -q tests/test_agent_unit.py -k sandbox` inside `vin-day28-sandbox-runner`: 3 passed
+- Total: 34/34 unit & regression tests passing (includes HITL bypass 403, resume 404/409/403, retry interrupt guard, strict MCP proxy no-fallback, bounded log stream).
+
+No secrets, API keys, passwords, or JWT tokens are included in this file.

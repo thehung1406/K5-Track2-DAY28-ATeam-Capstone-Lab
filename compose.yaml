@@ -372,6 +372,7 @@ services:
     volumes: [/var/run/docker.sock:/var/run/docker.sock]
     environment:
       SANDBOX_TOKEN: "${SANDBOX_TOKEN}"
+      SANDBOX_IMAGE: "python:3.12-slim"
     networks: [sandbox-net, obs-net]
     mem_limit: 384m
     healthcheck:
@@ -381,7 +382,9 @@ services:
       retries: 30
 
   agent-api:
-    build: ./agent/agent-api
+    build:
+      context: .
+      dockerfile: agent/agent-api/Dockerfile
     restart: unless-stopped
     depends_on:
       mcp-data: {condition: service_healthy}
